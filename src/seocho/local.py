@@ -11,6 +11,7 @@ from typing import Any, Callable, Dict, List, Optional
 import requests
 from dotenv import dotenv_values
 
+from .cypher_ident import quote_identifier
 from .exceptions import SeochoConnectionError, SeochoError
 from .instance import derive_instance
 from .models import JsonSerializable
@@ -337,9 +338,9 @@ def admin_database_command(
             f"{DATABASE_NAME_PATTERN!r}"
         )
     if action == "create":
-        cypher = f"CREATE DATABASE `{database}` IF NOT EXISTS"
+        cypher = f"CREATE DATABASE {quote_identifier(database)} IF NOT EXISTS"
     else:
-        cypher = f"DROP DATABASE `{database}` IF EXISTS"
+        cypher = f"DROP DATABASE {quote_identifier(database)} IF EXISTS"
     command = ["docker", "compose", "-p", SHARED_PROJECT_NAME, "exec", "-T"]
     command += ["-e", f"NEO4J_USERNAME={user or 'neo4j'}"]
     if password:

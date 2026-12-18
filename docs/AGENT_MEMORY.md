@@ -228,15 +228,22 @@ with PostgresJournal.pooled(dsn, min_size=1, max_size=4, timeout=5) as journal:
 
 Size the total across processes against the database connection limit.
 The timeout (default 30 seconds) applies separately to initial pool readiness
-and connection checkout. A busy workspace can occupy every connection. Set
-PostgreSQL lock and statement timeouts in the DSN as appropriate. Neither
-checkout checks nor timeouts retry a failed transaction. Each outer
+and connection checkout. With `min_size=0`, opening the pool does not
+verify database connectivity. Each outer
 transaction checks out a connection, sets the local search path, acquires
 the workspace lock and returns the connection after commit or rollback.
 Nested operations in the same workspace share that transaction. A receipt
 check can use different connections before and after graph access. Keep
-model calls outside transactions. The example server still uses direct
-connections.
+model calls outside transactions.
+
+`sync()` holds both the connection and the workspace lock during graph
+writes. If writes stall and occupy the pool, even an unrelated workspace
+can time out waiting for a connection. Bound graph operations at the driver
+and set PostgreSQL lock and statement timeouts as needed. Consider separate
+pools for projection workers and readers with a combined connection budget.
+They still share the database and workspace locks. A checkout timeout does
+not stop an active write or retry a failed transaction. The example server
+still uses direct connections.
 
 ### Isolated service
 

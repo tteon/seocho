@@ -1,0 +1,213 @@
+//! A bounded read compiler. The host selects a trusted mapping and pins the
+//! workspace and limit. The question interpreter supplies only a Selection.
+//! One matched relationship contributes one observation to the aggregate.
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet};
+
+/// Loaded by the host from a reviewed catalog, never from the model.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Binding {
+    pub definition_id: String,
+    pub version: String,
+    pub source: String,
+    pub source_role: String,
+    pub relationship: String,
+    pub target: String,
+    pub target_role: String,
+    pub metric: Metric,
+    pub required_filters: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
+pub enum Metric {
+    Sum(String),
+    CountEdges,
+}
+
+/// A model may choose roles and supply values. It cannot choose identifiers,
+/// an aggregation expression, workspace or limit.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Selection {
+    pub definition_id: String,
+    pub version: String,
+    pub role: String,
+    pub entity: String,
+    pub filters: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+pub struct Read {
+    pub cypher: String,
+    pub parameters: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum Refusal {
+    InvalidBinding,
+    StaleDefinition,
+    UnknownRole,
+    MissingEntity,
+    FilterMismatch,
+}
+
+fn identifier(value: &str) -> bool {
+    value.len() <= 128
+        && value.starts_with(|c: char| c.is_ascii_alphabetic())
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+impl Binding {
+    pub fn compile(&self, request: &Selection) -> Result<Read, Refusal> {
+        let filters = &self.required_filters;
+        if [
+            &self.definition_id,
+            &self.version,
+            &self.source_role,
+            &self.target_role,
+        ]
+        .iter()
+        .any(|s| s.trim().is_empty() || s.trim() != s.as_str())
+            || self.source_role == self.target_role
+            || ![&self.source, &self.relationship, &self.target]
+                .iter()
+                .all(|s| identifier(s))
+            || filters.len() > 32
+            || filters.iter().any(|f| !identifier(f))
+            || filters.iter().collect::<BTreeSet<_>>().len() != filters.len()
+        {
+            return Err(Refusal::InvalidBinding);
+        }
+        let total = match &self.metric {
+            Metric::Sum(key) if identifier(key) => format!("sum(r.{key})"),
+            Metric::CountEdges => "count(r)".to_string(),
+            _ => return Err(Refusal::InvalidBinding),
+        };
+        if self.definition_id != request.definition_id || self.version != request.version {
+            return Err(Refusal::StaleDefinition);
+        }
+        let anchor = if request.role == self.source_role {
+            "a"
+        } else if request.role == self.target_role {
+            "b"
+        } else {
+            return Err(Refusal::UnknownRole);
+        };
+        if request.entity.trim().is_empty() {
+            return Err(Refusal::MissingEntity);
+        }
+        if filters.len() != request.filters.len() {
+            return Err(Refusal::FilterMismatch);
+        }
+        let mut parameters = BTreeMap::from([("entity".to_owned(), request.entity.clone())]);
+        let mut conditions = vec![format!("{anchor}.name = $entity")];
+        for (i, key) in filters.iter().enumerate() {
+            let value = request
+                .filters
+                .get(key)
+                .filter(|v| !v.trim().is_empty())
+                .ok_or(Refusal::FilterMismatch)?;
+            let name = format!("filter_{i}");
+            conditions.push(format!("r.{key} = ${name}"));
+            parameters.insert(name, value.clone());
+        }
+        conditions.push("r._workspace_id = $workspace_id".to_owned());
+        let cypher = format!(
+            "MATCH (a:{} {{_workspace_id:$workspace_id}})-[r:{}]->(b:{} {{_workspace_id:$workspace_id}}) WHERE {} RETURN {total} AS total LIMIT $limit",
+            self.source, self.relationship, self.target, conditions.join(" AND ")
+        );
+        Ok(Read { cypher, parameters })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn example() -> (Binding, Selection) {
+        (
+            Binding {
+                definition_id: "volume".into(),
+                version: "1".into(),
+                source: "Account".into(),
+                source_role: "sender".into(),
+                relationship: "TRANSFER".into(),
+                target: "Account".into(),
+                target_role: "recipient".into(),
+                metric: Metric::Sum("amount".into()),
+                required_filters: vec!["currency".into(), "status".into()],
+            },
+            Selection {
+                definition_id: "volume".into(),
+                version: "1".into(),
+                role: "sender".into(),
+                entity: "O'Connor".into(),
+                filters: BTreeMap::from([
+                    ("currency".into(), "USD".into()),
+                    ("status".into(), "settled".into()),
+                ]),
+            },
+        )
+    }
+
+    #[test]
+    fn direction_scope_and_grain() -> Result<(), Refusal> {
+        let (mut binding, mut req) = example();
+        let outbound = binding.compile(&req)?;
+        assert!(outbound.cypher.contains("a.name = $entity"));
+        assert_eq!(outbound.cypher.matches("$workspace_id").count(), 3);
+        assert!(outbound
+            .cypher
+            .ends_with("RETURN sum(r.amount) AS total LIMIT $limit"));
+        for value in outbound.parameters.values() {
+            assert!(!outbound.cypher.contains(value));
+        }
+        assert_eq!(outbound.parameters["filter_0"], "USD");
+        assert_eq!(outbound.parameters["filter_1"], "settled");
+        req.role = "recipient".into();
+        let incoming = binding.compile(&req)?;
+        assert_eq!(outbound.cypher.replace("a.name", "b.name"), incoming.cypher);
+        binding.metric = Metric::CountEdges;
+        assert!(binding.compile(&req)?.cypher.contains("count(r)"));
+        Ok(())
+    }
+
+    #[test]
+    fn incomplete_or_stale_means_no_query() {
+        let (binding, mut req) = example();
+        req.version = "0".into();
+        assert_eq!(binding.compile(&req), Err(Refusal::StaleDefinition));
+        req.version = "1".into();
+        req.role = "beneficiary".into();
+        assert_eq!(binding.compile(&req), Err(Refusal::UnknownRole));
+        req.role = "sender".into();
+        req.filters.remove("currency");
+        assert_eq!(binding.compile(&req), Err(Refusal::FilterMismatch));
+        req.filters.insert("other".into(), "USD".into());
+        assert_eq!(binding.compile(&req), Err(Refusal::FilterMismatch));
+        req.entity.clear();
+        assert_eq!(binding.compile(&req), Err(Refusal::MissingEntity));
+    }
+
+    #[test]
+    fn reject_ambiguous_mappings_and_reserved_fields() {
+        let (mut binding, req) = example();
+        binding.required_filters[1] = "currency".into();
+        assert_eq!(binding.compile(&req), Err(Refusal::InvalidBinding));
+        binding.required_filters[1] = "_workspace_id".into();
+        assert_eq!(binding.compile(&req), Err(Refusal::InvalidBinding));
+        binding.required_filters[1] = "status".into();
+        binding.source_role = binding.target_role.clone();
+        assert_eq!(binding.compile(&req), Err(Refusal::InvalidBinding));
+        binding.source_role = "sender".into();
+        binding.metric = Metric::Sum("gross amount".into());
+        assert_eq!(binding.compile(&req), Err(Refusal::InvalidBinding));
+        binding.metric = Metric::CountEdges;
+        binding.source = "123".into();
+        assert_eq!(binding.compile(&req), Err(Refusal::InvalidBinding));
+    }
+}

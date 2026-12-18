@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/seocho-core",
+    "crates/seocho-evidence",
     "crates/seochod",
     "crates/oxigraph_read_model",
     "crates/seocho-lifecycle-proto",

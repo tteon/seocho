@@ -324,3 +324,32 @@ must request clarification on a missing role or ambiguous definition.
 The only metrics are an edge count and a sum over an approved edge
 property. SQL expressions, catalog discovery, natural language interpretation
 and database calls stay outside the compiler.
+
+### Execute a reviewed read with neo4rs
+
+The optional `seocho-graph` Rust client consumes the same selection and
+binding as `seocho-compile`. It prepares a scoped aggregate and sends the
+parameters over Bolt. The application can reuse a neo4rs pool and set the
+client wait budget on each call. The existing projection daemon keeps
+ownership of writes and its original driver.
+
+For a local test, provide `SEOCHO_GRAPH_PORT`, `SEOCHO_GRAPH_DATABASE`,
+`SEOCHO_GRAPH_USER`, `SEOCHO_GRAPH_PASSWORD` and `SEOCHO_WORKSPACE_ID`
+through the trusted host environment. Use a dedicated read-only account.
+The standalone client accepts loopback connections only. With two settled
+USD transfers of 70 from Atlas and one of 30 to Atlas in that workspace,
+run this example from the Rust workspace.
+
+```sh
+echo '{"definition_id":"volume","version":"1.0.0","role":"recipient","entity":"Atlas","filters":{"currency":"USD","status":"settled"}}' |
+  cargo run --locked -q -p seocho-graph -- crates/seocho-query/tests/volume.json
+```
+
+The expected output is `{"total":30}`. Changing the role to `sender`
+returns `{"total":140}`. Resolve one canonical name and confirm source
+coverage first. An empty match can return zero, including for an unknown
+name. A zero alone cannot establish absence. Use integer amounts in an
+approved unit. Other result types fail the read. A nonzero exit means
+no supported result. The ten-second client wait limit on execution does
+not guarantee cancellation at the server. Configure server limits too.
+Recheck access and source freshness before using a result in an answer.

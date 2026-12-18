@@ -13,6 +13,7 @@ A worker should read an authorized result several times without changing its mea
 - [x] Inventory the main checkout at eeb62a8 and identify the existing lifecycle authority.
 - [x] Implement immutable local views and sealed Linux shared views. Exercise rotation and four reader processes.
 - [x] Port candidate ranking and a typed one-hop graph compiler. Multi-hop planning remains open.
+- [x] Run the scoped integer aggregate through a standalone neo4rs reader. The projection writer keeps its existing driver.
 - [ ] Move planner selection, response synthesis orchestration, evidence policy and memory publication.
 - [ ] Migrate graph and catalog connectors, indexing, extraction and storage adapters.
 - [ ] Reproduce CLI, agent tools, tracing, HTTP and SDK compatibility. Verify the standalone install with no interpreter available.

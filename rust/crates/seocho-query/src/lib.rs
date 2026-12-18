@@ -135,4 +135,5 @@ mod tests {
         assert_eq!(cosine(&[f64::NAN], &[2.]), Err(RankError::InvalidScore));
     }
 }
+pub mod command;
 pub mod cypher;

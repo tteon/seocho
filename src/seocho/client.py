@@ -1764,8 +1764,15 @@ class Seocho:
             approved_artifact_id=artifact_id,
         )
 
+    def _require_memory_api(self) -> None:
+        if self._local_mode:
+            raise RuntimeError(
+                "Memory lookup, search and archive require Seocho.remote(...). "
+                "Use ask_response() for local graph questions."
+            )
+
     def get(self, memory_id: str, *, database: Optional[str] = None) -> Memory:
-        """Retrieve a single memory by ID.
+        """Retrieve a single memory by ID through the HTTP runtime.
 
         Args:
             memory_id: The memory identifier returned from :meth:`add`.
@@ -1774,6 +1781,7 @@ class Seocho:
         Returns:
             The :class:`Memory` object.
         """
+        self._require_memory_api()
         params: Dict[str, Any] = {"workspace_id": self.workspace_id}
         if database:
             params["database"] = database
@@ -1833,6 +1841,7 @@ class Seocho:
         Returns:
             A :class:`SearchResponse` containing results and search metadata.
         """
+        self._require_memory_api()
         body: Dict[str, Any] = {
             "workspace_id": self.workspace_id,
             "query": query,
@@ -1901,7 +1910,7 @@ class Seocho:
         return ChatResponse.from_dict(payload)
 
     def delete(self, memory_id: str, *, database: Optional[str] = None) -> ArchiveResult:
-        """Archive (soft-delete) a memory by ID.
+        """Archive (soft-delete) a memory by ID through the HTTP runtime.
 
         Args:
             memory_id: The memory identifier to archive.
@@ -1910,6 +1919,7 @@ class Seocho:
         Returns:
             An :class:`ArchiveResult` confirming the operation.
         """
+        self._require_memory_api()
         params: Dict[str, Any] = {"workspace_id": self.workspace_id}
         if database:
             params["database"] = database

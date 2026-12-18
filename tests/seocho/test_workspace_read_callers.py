@@ -85,3 +85,15 @@ def test_workspace_check_preserves_scope_after_url() -> None:
         "MATCH (n) WHERE n.url = 'https://example.org' "
         "AND n._workspace_id = $workspace_id RETURN n"
     )
+
+
+def test_workspace_check_handles_quotes_inside_identifiers() -> None:
+    # The apostrophes belong to the property names on each side of the predicate.
+    left = "MATCH (n) WHERE n.`Owner's name` IS NOT NULL "
+    right = " AND n.`Supplier's code` IS NOT NULL RETURN n"
+    scoped = "AND n._workspace_id = $workspace_id"
+    enforce_read_workspace_scope(left + scoped + right)
+    with pytest.raises(WorkspaceScopeViolationError, match="widening_tautology"):
+        enforce_read_workspace_scope(left + scoped + " OR true" + right)
+    with pytest.raises(WorkspaceFilterMissingError):
+        enforce_read_workspace_scope("MATCH (n) RETURN n.`$workspace_id`")

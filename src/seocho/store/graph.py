@@ -143,7 +143,8 @@ class WorkspaceScopeViolationError(ValueError):
 # Scan in source order so comment markers in a string (e.g. a URL) do
 # not remove a real predicate. Retain a literal token for equality checks.
 _SCOPE_TOKEN_RE = re.compile(
-    r"""(?P<literal>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
+    r"(?P<identifier>`(?:[^`]|``)*`)"
+    r"""|(?P<literal>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
     r"|//[^\r\n]*|/\*.*?\*/",
     re.DOTALL,
 )
@@ -167,7 +168,28 @@ _PROC_CALL_RE = re.compile(r"\bCALL\b")
 
 def _scope_check_text(cypher: str) -> str:
     """Hide literal contents and comments for the bounded workspace checks."""
-    return _SCOPE_TOKEN_RE.sub(lambda match: "''" if match.lastgroup else " ", cypher)
+    # Avoid collisions with an existing unquoted variable or a clause keyword.
+    names: dict[str, str] = {}
+    taken = set(_IDENT_RE.findall(cypher))
+    serial = 0
+
+    def mask(match: re.Match[str]) -> str:
+        nonlocal serial
+        if match.lastgroup == "identifier":
+            # Quoted names can contain apostrophes, comment markers and even
+            # parameter-like text. Keep equal names equal for binding checks.
+            name = match[0][1:-1].replace("``", "`")
+            if is_valid_identifier(name) and not _REBIND_CONSTRUCTS_RE.fullmatch(name):
+                return name
+            if name not in names:
+                while f"_quoted_{serial}" in taken:
+                    serial += 1
+                names[name] = f"_quoted_{serial}"
+                serial += 1
+            return names[name]
+        return "''" if match.lastgroup == "literal" else " "
+
+    return _SCOPE_TOKEN_RE.sub(mask, cypher)
 
 
 # Constructs that rebind variables (WITH), fuse result sets (UNION), or expand

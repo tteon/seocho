@@ -27,9 +27,9 @@ jobs:
             {
               echo "### seocho.blog sync dispatch skipped"
               echo
-              echo "Set \`SEOCHO_BLOG_SYNC_TOKEN\` with access to \`tteon/tteon.github.io\` to dispatch the live-site mirror sync immediately after docs changes land on main."
+              echo "Set \`SEOCHO_BLOG_SYNC_TOKEN\` with access to \`tteon/seocho-docs\` to dispatch the live-site mirror sync immediately after docs changes land on main."
               echo
-              echo "The scheduled \`auto-sync-mirrored-docs\` workflow in \`tteon/tteon.github.io\` remains the fallback."
+              echo "The scheduled \`auto-sync-mirrored-docs\` workflow in \`tteon/seocho-docs\` remains the fallback."
             } >> "${GITHUB_STEP_SUMMARY}"
             exit 0
           fi
@@ -44,5 +44,5 @@ jobs:
             -H "Accept: application/vnd.github+json" \
             -H "Authorization: Bearer ${SYNC_TOKEN}" \
             -H "X-GitHub-Api-Version: 2026-03-10" \
-            https://api.github.com/repos/tteon/tteon.github.io/dispatches \
+            https://api.github.com/repos/tteon/seocho-docs/dispatches \
             -d "${payload}"

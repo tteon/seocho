@@ -1,10 +1,12 @@
 """Directed graph of approved fact revisions. No free-form Cypher."""
 
 from __future__ import annotations
+from itertools import groupby
 from typing import Any, Mapping, Protocol
 from .types import digest
 
 Data = Mapping[str, Any]
+Change = tuple[str, int, Data]
 
 
 class Graph(Protocol):
@@ -73,6 +75,20 @@ class DozerGraph:
                 session.run(
                     "MERGE " + self._pattern, _params(ws, key, seq, data)
                 ).consume()
+
+    def apply_batch(self, ws: str, changes: list[Change]) -> None:
+        """Keep archives in sequence. Only independent fact revisions can commute."""
+        for kind, group in groupby(changes, key=lambda item: item[2]["kind"]):
+            run = list(group)
+            if kind != "fact" or len(run) == 1:
+                for key, seq, data in run:
+                    self.apply(ws, key, seq, data)
+                continue
+
+            rows = [_params(ws, key, seq, data) for key, seq, data in run]
+            pattern = self._pattern.replace("$", "row.")
+            with self.driver.session(database=self.database) as session:
+                session.run("UNWIND $rows AS row MERGE " + pattern, rows=rows).consume()
 
     def read(self, ws: str, key: str, seq: int, data: Data) -> bool:
         with self.driver.session(database=self.database) as session:

@@ -140,12 +140,13 @@ class WorkspaceScopeViolationError(ValueError):
         self.reason = reason
 
 
-# Line (// ...) and block (/* ... */) comment strippers. Comment smuggling —
-# `MATCH (n) RETURN n /* $workspace_id */` — otherwise satisfies the token
-# check while contributing nothing to scoping.
-_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
-_STRING_LITERAL_RE = re.compile(r"'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"")
+# Scan in source order so comment markers in a string (e.g. a URL) do
+# not remove a real predicate. Retain a literal token for equality checks.
+_SCOPE_TOKEN_RE = re.compile(
+    r"""(?P<literal>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
+    r"|//[^\r\n]*|/\*.*?\*/",
+    re.DOTALL,
+)
 
 # Widening tautologies that neutralize a WHERE scope even when $workspace_id is
 # named elsewhere. Matched on comment-stripped, whitespace-normalized, upper-
@@ -164,8 +165,9 @@ _WRITE_TOKEN_RE = re.compile(
 _PROC_CALL_RE = re.compile(r"\bCALL\b")
 
 
-def _strip_cypher_comments(cypher: str) -> str:
-    return _BLOCK_COMMENT_RE.sub(" ", _LINE_COMMENT_RE.sub(" ", cypher))
+def _scope_check_text(cypher: str) -> str:
+    """Hide literal contents and comments for the bounded workspace checks."""
+    return _SCOPE_TOKEN_RE.sub(lambda match: "''" if match.lastgroup else " ", cypher)
 
 
 # Constructs that rebind variables (WITH), fuse result sets (UNION), or expand
@@ -221,8 +223,7 @@ def verify_workspace_binding(cypher: str) -> None:
     ``WorkspaceScopeViolationError``); the sound form is DB-side per-workspace
     enforcement.
     """
-    stripped_comments = _strip_cypher_comments(cypher)
-    stripped = _STRING_LITERAL_RE.sub(" ", stripped_comments)
+    stripped = _scope_check_text(cypher)
     if _REBIND_CONSTRUCTS_RE.search(stripped):
         return
     ret = _RETURN_CLAUSE_RE.search(stripped)
@@ -250,8 +251,7 @@ def enforce_read_workspace_scope(cypher: str) -> None:
     ``WorkspaceScopeViolationError``); it removes the specific bypasses the
     security review found and pairs with the driver-level READ access mode.
     """
-    stripped_comments = _strip_cypher_comments(cypher)
-    stripped = _STRING_LITERAL_RE.sub(" ", stripped_comments)
+    stripped = _scope_check_text(cypher)
     if "$workspace_id" not in stripped:
         raise WorkspaceFilterMissingError(cypher)
     normalized = " " + re.sub(r"\s+", " ", stripped.upper()) + " "

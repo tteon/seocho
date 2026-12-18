@@ -406,3 +406,92 @@ def test_invalid_focus_is_not_an_entity() -> None:
     a.note(ALICE, "A" * 300)
     assert a.ask(ALICE, "Who leads @focus?").status == "unsupported"
     assert a.ask(ALICE, "Who leads bad\x00name?").status == "unsupported"
+
+
+def test_slot_graph_rechecks_the_current_receipt_after_edits() -> None:
+    from seocho.memory.agent import IndexedMemoryGraph
+
+    a = OntologyAgent(InMemoryJournal(), IndexedMemoryGraph(), access)
+    publish(a, vocabulary())
+    first = remember(a)
+    a.sync("alpha")
+    result = a.ask(BOB, Q)
+    assert result.value == "Alex" and result.receipt
+    ref = result.receipt.answer_id
+    remember(a, "Jo", replaces=(first.revision,))
+    assert a.ask(BOB, Q).status == "stale"
+    a.sync("alpha")
+    assert a.ask(BOB, Q, reference=ref).status == "unsupported"
+    assert a.ask(BOB, Q, known_at=first.sequence, reference=ref).value == "Alex"
+    assert a.ask(BOB, Q).value == "Jo"
+    a.archive(ADMIN, "CEO_OF", "target", "Acme", request_id="forget")
+    a.sync("alpha")
+    assert a.ask(BOB, Q, known_at=first.sequence, reference=ref).status == "unsupported"
+
+
+def test_slot_graph_keeps_the_archive_boundary_and_isolates_keys() -> None:
+    from seocho.memory.agent import IndexedMemoryGraph
+
+    graph = IndexedMemoryGraph()
+    oracle = InMemoryGraph()
+    base = dict(
+        kind="fact",
+        src="A",
+        dst="B",
+        entity="one",
+        value="two",
+        anchor="source",
+        relation="LINK",
+        meaning="v1",
+    )
+    other = dict(base, anchor="target")
+    archive = {"kind": "archive"}
+    coords = [("a", "x"), ("b", "x"), ("a", "y")]
+    for index, seq, data in [
+        (1, 1, base),
+        (2, 2, other),
+        (0, 9, base),
+        (0, 9, other),
+        (0, 3, base),
+        (0, 5, other),
+        (0, 5, archive),
+        (0, 8, archive),
+        (0, 8, archive),
+        (0, 1, other),
+        (0, 10, archive),
+        (0, 11, base),
+        (1, 1, archive),
+        (1, 2, archive),
+        (1, 2, archive),
+        (2, 3, archive),
+        (0, 12, archive),
+    ]:
+        for g in (oracle, graph):
+            g.apply(*coords[index], seq, data)
+        if index == 0 and seq == 8:
+            assert not isinstance(graph._slots[coords[0]], dict)
+        for ws, key in coords:
+            for version in (1, 2, 3, 5, 9, 11):
+                for probe in (
+                    base,
+                    other,
+                    dict(base, meaning="v2"),
+                    dict(base, relation="OTHER"),
+                    dict(base, value="wrong"),
+                ):
+                    assert graph.read(ws, key, version, probe) == oracle.read(
+                        ws, key, version, probe
+                    )
+    assert not graph._slots
+
+
+def test_slot_graph_cannot_replay_an_already_synced_memory_journal() -> None:
+    from seocho.memory.agent import IndexedMemoryGraph
+
+    agent = fresh()
+    remember(agent)
+    agent.sync("alpha")
+    assert agent.ask(BOB, Q).status == "supported"
+    replacement = OntologyAgent(agent.journal, IndexedMemoryGraph(), access)
+    assert replacement.sync("alpha") == 0
+    assert replacement.ask(BOB, Q).status != "supported"

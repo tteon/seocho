@@ -210,17 +210,17 @@ class _FakeSession:
     def __exit__(self, *a):
         return False
 
-    def run(self, query: str, **params):
+    def run(self, query: str, **params: Any) -> _FakeRows | _FakeSingleResult:
         if "SHOW INDEXES" in query:
             return _FakeRows([])
         if "db.labels" in query:
             return _FakeRows([{"label": "Big"}, {"label": "Small"}])
         if "db.relationshipTypes" in query:
             return _FakeRows([])
-        if "MATCH (n:Big)" in query:
+        if "MATCH (n:`Big`)" in query:
             # probes at the cap → sampled
             return _FakeSingleResult(self._sample_limit)
-        if "MATCH (n:Small)" in query:
+        if "MATCH (n:`Small`)" in query:
             return _FakeSingleResult(7)
         return _FakeSingleResult(0)
 

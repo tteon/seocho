@@ -2,10 +2,17 @@
 
 from typing import Any
 
+import pytest
+
 from seocho.index.pipeline import IndexingPipeline
 from seocho.models import Memory
 from seocho.ontology import NodeDef, Ontology, P
 from seocho.session import Session
+from seocho.store.graph import (
+    WorkspaceFilterMissingError,
+    WorkspaceScopeViolationError,
+    enforce_read_workspace_scope,
+)
 
 
 def test_relationship_census_requires_owned_endpoints_and_relationship() -> None:
@@ -62,3 +69,31 @@ def test_session_fallback_reads_only_the_session_workspace(monkeypatch: Any) -> 
     result = session._add_via_pipeline("Acme", "neo4j", "general", None)
     assert result["extracted_nodes"] == [{"label": "Company", "properties": {"name": "Acme"}}]
     session.close()
+
+
+@pytest.mark.parametrize("quote", ["'", '"'])
+def test_workspace_check_ignores_literal_contents_but_keeps_comparisons(quote: str) -> None:
+    scoped = "MATCH (n) WHERE n._workspace_id = $workspace_id"
+    with pytest.raises(WorkspaceFilterMissingError):
+        enforce_read_workspace_scope(f"MATCH (n) RETURN {quote}$workspace_id{quote}")
+    with pytest.raises(WorkspaceScopeViolationError, match="widening_tautology"):
+        enforce_read_workspace_scope(f"{scoped} OR {quote}x{quote} = {quote}x{quote} RETURN n")
+
+
+def test_workspace_check_preserves_scope_after_url() -> None:
+    enforce_read_workspace_scope(
+        "MATCH (n) WHERE n.url = 'https://example.org' "
+        "AND n._workspace_id = $workspace_id RETURN n"
+    )
+
+
+def test_workspace_check_handles_quotes_inside_identifiers() -> None:
+    # The apostrophes belong to the property names on each side of the predicate.
+    left = "MATCH (n) WHERE n.`Owner's name` IS NOT NULL "
+    right = " AND n.`Supplier's code` IS NOT NULL RETURN n"
+    scoped = "AND n._workspace_id = $workspace_id"
+    enforce_read_workspace_scope(left + scoped + right)
+    with pytest.raises(WorkspaceScopeViolationError, match="widening_tautology"):
+        enforce_read_workspace_scope(left + scoped + " OR true" + right)
+    with pytest.raises(WorkspaceFilterMissingError):
+        enforce_read_workspace_scope("MATCH (n) RETURN n.`$workspace_id`")

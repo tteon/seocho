@@ -135,6 +135,18 @@ class TestMigrationPlan:
         assert any("age" in c and "REMOVE" in c for c in cyphers)
         assert any(s.get("data_loss") for s in plan["cypher_statements"])
 
+    @pytest.mark.parametrize("soft", [True, False])
+    def test_quotes_node_relationship_and_property_names(
+        self, v1_ontology: Ontology, v2_ontology: Ontology, soft: bool
+    ) -> None:
+        plan = v1_ontology.migration_plan(v2_ontology, soft_delete=soft)
+        statements = [step["cypher"] for step in plan["cypher_statements"]]
+        assert any("(n:`OldEntity`)" in c for c in statements)
+        assert any("[r:`OLD_REL`]" in c for c in statements)
+        assert any("n.`age`" in c for c in statements)
+        if soft:
+            assert any("n.`_deprecated_age`" in c for c in statements)
+
     def test_marks_breaking(self, v1_ontology, v2_ontology):
         plan = v1_ontology.migration_plan(v2_ontology)
         assert plan["breaking"] is True

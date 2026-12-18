@@ -25,7 +25,7 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Sequence
 
-from seocho.cypher_ident import IDENT_RE, is_valid_identifier
+from seocho.cypher_ident import IDENT_RE, is_valid_identifier, quote_identifier
 from seocho.ontology import Ontology
 
 logger = logging.getLogger(__name__)
@@ -140,11 +140,14 @@ class WorkspaceScopeViolationError(ValueError):
         self.reason = reason
 
 
-# Line (// ...) and block (/* ... */) comment strippers. Comment smuggling —
-# `MATCH (n) RETURN n /* $workspace_id */` — otherwise satisfies the token
-# check while contributing nothing to scoping.
-_LINE_COMMENT_RE = re.compile(r"//[^\n]*")
-_BLOCK_COMMENT_RE = re.compile(r"/\*.*?\*/", re.DOTALL)
+# Scan in source order so comment markers in a string (e.g. a URL) do
+# not remove a real predicate. Retain a literal token for equality checks.
+_SCOPE_TOKEN_RE = re.compile(
+    r"(?P<identifier>`(?:[^`]|``)*`)"
+    r"""|(?P<literal>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
+    r"|//[^\r\n]*|/\*.*?\*/",
+    re.DOTALL,
+)
 
 # Widening tautologies that neutralize a WHERE scope even when $workspace_id is
 # named elsewhere. Matched on comment-stripped, whitespace-normalized, upper-
@@ -163,8 +166,30 @@ _WRITE_TOKEN_RE = re.compile(
 _PROC_CALL_RE = re.compile(r"\bCALL\b")
 
 
-def _strip_cypher_comments(cypher: str) -> str:
-    return _BLOCK_COMMENT_RE.sub(" ", _LINE_COMMENT_RE.sub(" ", cypher))
+def _scope_check_text(cypher: str) -> str:
+    """Hide literal contents and comments for the bounded workspace checks."""
+    # Avoid collisions with an existing unquoted variable or a clause keyword.
+    names: dict[str, str] = {}
+    taken = set(_IDENT_RE.findall(cypher))
+    serial = 0
+
+    def mask(match: re.Match[str]) -> str:
+        nonlocal serial
+        if match.lastgroup == "identifier":
+            # Quoted names can contain apostrophes, comment markers and even
+            # parameter-like text. Keep equal names equal for binding checks.
+            name = match[0][1:-1].replace("``", "`")
+            if is_valid_identifier(name) and not _REBIND_CONSTRUCTS_RE.fullmatch(name):
+                return name
+            if name not in names:
+                while f"_quoted_{serial}" in taken:
+                    serial += 1
+                names[name] = f"_quoted_{serial}"
+                serial += 1
+            return names[name]
+        return "''" if match.lastgroup == "literal" else " "
+
+    return _SCOPE_TOKEN_RE.sub(mask, cypher)
 
 
 # Constructs that rebind variables (WITH), fuse result sets (UNION), or expand
@@ -220,7 +245,7 @@ def verify_workspace_binding(cypher: str) -> None:
     ``WorkspaceScopeViolationError``); the sound form is DB-side per-workspace
     enforcement.
     """
-    stripped = _strip_cypher_comments(cypher)
+    stripped = _scope_check_text(cypher)
     if _REBIND_CONSTRUCTS_RE.search(stripped):
         return
     ret = _RETURN_CLAUSE_RE.search(stripped)
@@ -248,7 +273,7 @@ def enforce_read_workspace_scope(cypher: str) -> None:
     ``WorkspaceScopeViolationError``); it removes the specific bypasses the
     security review found and pairs with the driver-level READ access mode.
     """
-    stripped = _strip_cypher_comments(cypher)
+    stripped = _scope_check_text(cypher)
     if "$workspace_id" not in stripped:
         raise WorkspaceFilterMissingError(cypher)
     normalized = " " + re.sub(r"\s+", " ", stripped.upper()) + " "
@@ -1274,8 +1299,7 @@ class Neo4jGraphStore(GraphStore):
                     try:
                         # F7: LIMIT-bounded probe caps the scan at sample_limit.
                         count_rec = session.run(
-                            # label passed is_valid_identifier above; interpolated raw
-                            f"MATCH (n:{label}) "
+                            f"MATCH (n:{quote_identifier(label)}) "
                             "WHERE n._workspace_id = $workspace_id "
                             "WITH n LIMIT $sample_limit "
                             "RETURN count(n) AS cnt",
@@ -1302,8 +1326,7 @@ class Neo4jGraphStore(GraphStore):
                         continue
                     try:
                         count_rec = session.run(
-                            # rt passed is_valid_identifier above; interpolated raw
-                            f"MATCH ()-[r:{rt}]->() "
+                            f"MATCH ()-[r:{quote_identifier(rt)}]->() "
                             "WHERE r._workspace_id = $workspace_id "
                             "WITH r LIMIT $sample_limit "
                             "RETURN count(r) AS cnt",
@@ -1567,7 +1590,7 @@ class Neo4jGraphStore(GraphStore):
                 result = session.run("SHOW DATABASES")
                 existing = {r["name"] for r in result}
                 if name not in existing:
-                    session.run(f"CREATE DATABASE {name} IF NOT EXISTS")
+                    session.run(f"CREATE DATABASE {quote_identifier(name)} IF NOT EXISTS")
                     logger.info("Created database: %s", name)
                     created = True
         except Exception as exc:

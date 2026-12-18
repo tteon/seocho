@@ -1,6 +1,6 @@
 //! Local, one-shot executor. A production caller can reuse its own neo4rs pool.
 use neo4rs::{ConfigBuilder, Graph};
-use seocho_graph::Aggregate;
+use seocho_graph::{Aggregate, Error};
 use std::{env, process::ExitCode, time::Duration};
 
 fn required(name: &'static str) -> Result<String, &'static str> {
@@ -33,7 +33,13 @@ async fn run() -> Result<(), &'static str> {
     let total = prepared
         .execute(&graph, Duration::from_secs(10))
         .await
-        .map_err(|_| "read_failed")?;
+        .map_err(|err| match err {
+            Error::UnknownEntity => "unknown_entity",
+            Error::AmbiguousEntity => "ambiguous_entity",
+            Error::NoMatchingEdges => "no_matching_edges",
+            Error::MissingValue => "missing_value",
+            _ => "read_failed",
+        })?;
     println!("{}", serde_json::json!({"total":total}));
     Ok(())
 }

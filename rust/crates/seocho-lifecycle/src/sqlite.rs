@@ -80,6 +80,24 @@ pub trait LifecycleBackend {
     fn activate(&mut self, req: &ActivateRequest<'_>) -> Result<Activation, LifecycleError>;
 }
 
+/// Read-only observation of one existing schema v2 control database.
+/// Evidence workers can follow committed activations without a writer or a clock.
+pub struct PointerReader {
+    conn: Connection,
+}
+
+impl PointerReader {
+    pub fn open(path: &Path) -> Result<Self, LifecycleError> {
+        let conn = crate::audit::open_read_only(path)?;
+        schema::verify_v2(&conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn pointer(&self, scope: &Scope) -> Result<Option<PointerView>, LifecycleError> {
+        read_pointer(&self.conn, scope)
+    }
+}
+
 /// The authority's read-write connection to a schema v2 control DB.
 pub struct SqliteBackend<C: Clock> {
     conn: Connection,
@@ -412,5 +430,29 @@ impl<C: Clock> LifecycleBackend for SqliteBackend<C> {
             epoch,
             fencing_token: token,
         })
+    }
+}
+
+#[cfg(test)]
+mod reader_tests {
+    use super::*;
+
+    #[test]
+    fn sqlite_enforces_read_only_even_on_a_writable_path() -> Result<(), Box<dyn std::error::Error>> {
+        let dir = std::env::temp_dir().join(format!(
+            "seocho-observe-{}-{}", std::process::id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_nanos()
+        ));
+        std::fs::create_dir(&dir)?;
+        let path = dir.join("db");
+        let writer = SqliteBackend::create(&path, crate::SystemClock)?;
+        let reader = PointerReader::open(&path)?;
+        let result = reader.conn.execute("CREATE TABLE probe(id INTEGER)", []);
+        assert!(matches!(result, Err(rusqlite::Error::SqliteFailure(e, _))
+            if e.code == rusqlite::ErrorCode::ReadOnly));
+        drop(reader);
+        drop(writer);
+        std::fs::remove_dir_all(dir)?;
+        Ok(())
     }
 }

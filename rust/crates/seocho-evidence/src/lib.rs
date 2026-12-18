@@ -3,7 +3,7 @@
 //! mints tokens, stores a durable pointer or starts a service.
 #![forbid(unsafe_code)]
 
-use seocho_lifecycle::{Clock, Scope, SqliteBackend};
+use seocho_lifecycle::{Clock, LifecycleError, PointerReader, PointerView, Scope, SqliteBackend};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
@@ -51,9 +51,25 @@ impl Revision {
         scope: &Scope,
         permitted: Option<Access>,
     ) -> Result<Self, Error> {
+        Self::from_pointer(scope, permitted, || db.pointer(scope))
+    }
+
+    /// Use the read-only handle in workers that never publish activations.
+    pub fn observe_reader(
+        db: &PointerReader,
+        scope: &Scope,
+        permitted: Option<Access>,
+    ) -> Result<Self, Error> {
+        Self::from_pointer(scope, permitted, || db.pointer(scope))
+    }
+
+    fn from_pointer(
+        scope: &Scope,
+        permitted: Option<Access>,
+        read: impl FnOnce() -> Result<Option<PointerView>, LifecycleError>,
+    ) -> Result<Self, Error> {
         let access = permitted.ok_or(Error::Denied)?;
-        let pointer = db
-            .pointer(scope)
+        let pointer = read()
             .map_err(|_| Error::Unavailable)?
             .ok_or(Error::Stale)?;
         if [

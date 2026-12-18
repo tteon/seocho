@@ -6,7 +6,7 @@ from datetime import datetime
 from uuid import uuid4
 from ..contracts import AnswerReceipt, MemoryRevision, MemoryUsageReceipt
 from ..models import CausalToken
-from .graph import Graph
+from .graph import Change, DozerGraph, Graph
 from .journal import Journal
 from .types import (
     Access,
@@ -283,12 +283,19 @@ class OntologyAgent:
             raise ValueError("Invalid batch size")
         with self.journal.atomic(text(ws)):
             entries = self.journal.pending(ws, limit)
+            changes: list[Change] = []
             for e in entries:
                 if e.payload["kind"] in ("fact", "archive"):
                     key = (
                         e.memory_id if isinstance(e, MemoryRevision) else e.aggregate_id
                     )
-                    self.graph.apply(ws, key, e.sequence, e.payload)
+                    changes.append((key, e.sequence, e.payload))
+            # Keep custom adapters and subclasses on their existing apply path.
+            if type(self.graph) is DozerGraph:
+                self.graph.apply_batch(ws, changes)
+            else:
+                for key, seq, data in changes:
+                    self.graph.apply(ws, key, seq, data)
             if entries:
                 self.journal.ack(ws, entries, self.graph.target)
             return len(entries)

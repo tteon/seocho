@@ -158,6 +158,28 @@ The metric provider under `examples/auto_ontology` is a separate optional
 package for host-approved queries. The host owns database permissions,
 identity, workspace isolation and the accuracy of its sources.
 
+### Projecting a backlog
+
+`agent.sync(workspace_id, limit=128)` reads one page (default 100, maximum
+1,000). The built-in `DozerGraph` sends consecutive facts together. Each
+archive runs separately, after earlier facts and before later ones. Keep
+calling until the result is zero. If a graph write or acknowledgment fails,
+retry with the same page size. Some graph writes may already have committed.
+A limit of one restores single-row writes for new pages.
+
+For larger journals, an operator can create a range index in the projection
+database. Check the query plan for both merging facts and archiving by
+sequence. The SDK does not install the index or require DDL privileges.
+
+```cypher
+CREATE INDEX ontology_memory_position IF NOT EXISTS
+FOR (n:OntologyMemoryEndpoint) ON (n.ws, n.slot, n.seq)
+```
+
+To remove this optional index, first verify that you created it and that
+no other queries depend on it. Then run
+`DROP INDEX ontology_memory_position IF EXISTS`.
+
 ### Corrections and retries
 
 Without a supplied `valid_from`, a fact starts at the first accepted write.

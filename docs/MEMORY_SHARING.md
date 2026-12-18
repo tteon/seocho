@@ -3,14 +3,11 @@
 How multiple agents — separate processes, different frameworks — read and
 write the same SEOCHO graph memory.
 
-**The contract in one sentence: conversations are private, knowledge is
-shared.** An entity written by agent A is readable by agent B the moment the
-write returns, if both point at the same backend and workspace; neither ever
-sees the other's session state.
-
-Every statement on this page is held by an executable test in
-the runtime/API compatibility suite. If the tests pass, this page
-is true.
+**Sessions keep their own conversation state. Authorized agents can share graph
+facts in the same workspace.** Direct graph reads and reads through an
+asynchronous projection have different visibility guarantees. The
+[correction example](AGENT_MEMORY.md) shows how an application checks
+projection freshness before answering.
 
 ## The two namespaces
 
@@ -19,15 +16,15 @@ is true.
 | **Conversation** (private) | `session_id` — each `Session` object owns one | `SessionContext`: indexed sources, query history, the entity/relationship working set, the query cache. One agent's context object is structurally invisible to another. |
 | **Entity** (shared) | `workspace_id` — the tenancy boundary, propagated end-to-end | Everything in the graph: nodes, relationships, provenance (`_sources`), ontology context stamps. Any agent on the same backend and workspace reads what any other agent wrote. |
 
-There is no copy step, no message bus, and no cache invalidation between
-agents: sharing is a property of pointing at the same graph, and privacy is
-a property of session state never being written where another session reads.
+Direct reads use the same graph. A cached answer may lag a write.
+See the [SDK cache limitations](SDK_CONTRACT.md#22-query-cache-sessioncontext_query_cache)
+before sharing a client or switching databases.
 
 ## Tenancy boundaries
 
 - The shared boundary is the **workspace** (`workspace_id`), enforced along
   the whole write/compute path (a runtime guardrail, not a convention).
-  Different workspaces on the same backend are fully isolated.
+  Use the governed read path and check caller permissions at the runtime boundary.
 - Multi-tenant deployments opt into **fail-closed reads**: with
   `enforce_workspace_filter=True` (applied at the runtime query boundary), a
   query that does not reference `$workspace_id` is refused rather than run —

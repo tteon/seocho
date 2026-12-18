@@ -69,23 +69,25 @@ def main() -> int:
         return 2
 
     onto = build_ontology()
-    s = Seocho.local(onto, llm=args.llm, graph=args.graph)
-
-    for path in doc_paths:
-        print(f"ingesting {path.name}")
-        s.add(path.read_text())
-
-    if args.skip_query:
-        print("\ningest complete (--skip-query set)")
+    credentials = {}
+    if "NEO4J_USER" in os.environ:
+        credentials["neo4j_user"] = os.environ["NEO4J_USER"]
+    if "NEO4J_PASSWORD" in os.environ:
+        credentials["neo4j_password"] = os.environ["NEO4J_PASSWORD"]
+    client = Seocho.local(onto, llm=args.llm, graph=args.graph, **credentials)
+    try:
+        for path in doc_paths:
+            print(f"ingesting {path.name}")
+            client.add(path.read_text())
+        if args.skip_query:
+            print("\ningest complete (--skip-query set)")
+            return 0
+        for question in QUESTIONS:
+            print(f"Q: {question}")
+            print(f"A: {client.ask(question)}\n")
         return 0
-
-    print()
-    for question in QUESTIONS:
-        print(f"Q: {question}")
-        answer = s.ask(question)
-        print(f"A: {answer}\n")
-
-    return 0
+    finally:
+        client.close()
 
 
 if __name__ == "__main__":

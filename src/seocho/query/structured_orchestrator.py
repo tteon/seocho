@@ -280,7 +280,14 @@ class StructuredQueryOrchestrator:
         rows = [] if rejected else self._execute(cypher, workspace_id, exec_params)
         _t["execute_graph"] = (time.perf_counter() - _t1) * 1000
         _t1 = time.perf_counter()
-        answer = self._synth(question, rows)              # the ONLY prose writer (B5)
+        # Rejection and an empty read have different remedies. Neither provides
+        # evidence for a model answer. A row containing a zero count still does.
+        if rejected:
+            answer = "The query was rejected by the validation policy and was not executed."
+        elif not rows:
+            answer = "The graph query returned no rows to support an answer."
+        else:
+            answer = self._synth(question, rows)
         _t["synthesize_llm"] = (time.perf_counter() - _t1) * 1000
 
         return StructuredQueryResult(

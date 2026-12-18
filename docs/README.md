@@ -9,6 +9,7 @@ read first, and which words matter before you go deeper.
 
 | Goal | Read | You are done when |
 |---|---|---|
+| Follow a corrected fact | [Agent memory](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md) | you can explain which revision, relationship and source support an answer |
 | Understand the idea | [Why SEOCHO](WHY_SEOCHO.md) | you can explain ontology-aligned graph memory in one paragraph |
 | Run the smallest example | [Quickstart](../QUICKSTART.md) | you can define one ontology, add text, and ask one question |
 | Use Python directly | [Python SDK](PYTHON_INTERFACE_QUICKSTART.md) | you know when to use local, remote, or explicit backend mode |

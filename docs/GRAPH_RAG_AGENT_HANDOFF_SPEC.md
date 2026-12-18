@@ -364,3 +364,14 @@ its original query shape for hosts that already perform their own checks.
 Use integer amounts in an approved unit. Other result types fail the read. The ten-second client wait limit on execution does
 not guarantee cancellation at the server. Configure server limits too.
 Recheck access and source freshness before using a result in an answer.
+
+## Opt-in reviewed fact handoff
+
+For a registered question, pass the answer ID to the next agent and
+ask the question again with `EvidenceQuery(reference=...)`. The new caller
+must independently satisfy current source grants. The review path checks
+the vocabulary, directed slot, graph revision and authorization before
+issuing a new receipt. A replacement invalidates the previous reference
+even if the value stays equal. Treat empty responses as a stop signal.
+Read the envelope status before retrying a stale projection. See the
+[client and isolated service](AGENT_MEMORY.md#using-the-client).

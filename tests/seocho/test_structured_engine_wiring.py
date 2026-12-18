@@ -105,3 +105,37 @@ def test_refcount_leak_safety_pin_released_on_exception(tmp_path):
     except RuntimeError:
         pass
     assert pins.min_pinned_epoch("acme", "erb") is None, "pin must be released on error"
+
+
+def test_rejection_and_empty_reads_abstain_before_synthesis() -> None:
+    def unexpected_synthesis(question: str, rows: list) -> str:
+        raise AssertionError("no supporting rows were available")
+
+    for query, source, expected_calls in (
+        (UNSAFE, "structured_guardrail_rejected", 0),
+        (SAFE, "structured_no_evidence", 1),
+    ):
+        graph = _FakeGraph()
+        graph.rows = []
+        engine = _engine(graph, arm=ArmConfig.governed(), gen_cypher=query)
+        engine._structured_synthesizer = unexpected_synthesis
+        answer = engine._run_structured_pipeline(
+            "Who leads Acme?", database="neo4j", active_ontology=_onto(), run_context=_ctx()
+        )
+        metadata = engine._last_query_metadata
+        assert metadata["answer_source"] == source
+        assert metadata["structured"]["answer"] == answer
+        assert ("rejected" in answer) == (source == "structured_guardrail_rejected")
+        assert ("no rows" in answer) == (source == "structured_no_evidence")
+        assert len(graph.calls) == expected_calls
+
+
+def test_zero_aggregate_is_evidence() -> None:
+    graph = _FakeGraph()
+    graph.rows = [{"count": 0}]
+    engine = _engine(graph, arm=ArmConfig.governed(), gen_cypher=SAFE)
+    answer = engine._run_structured_pipeline(
+        "How many?", database="neo4j", active_ontology=_onto(), run_context=_ctx()
+    )
+    assert answer == "answer:1rows"
+    assert engine._last_query_metadata["answer_source"] == "structured"

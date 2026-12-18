@@ -25,6 +25,10 @@ it end-to-end in a few minutes, then swap in your own ontology and docs.
 
 ## Run it
 
+Use a dedicated test instance. Set `NEO4J_USER` and `NEO4J_PASSWORD` in
+the environment for that instance. The example passes these settings to
+the local client when present and closes the client even if ingestion fails.
+
 ```bash
 uv pip install "seocho[local]"
 export MARA_API_KEY=...

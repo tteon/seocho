@@ -161,6 +161,13 @@ uv run pytest \
   tests/seocho/test_text2cypher_literals.py \
   tests/seocho/test_embedding_grounding.py \
   tests/seocho/test_ontology_grounding.py \
+  tests/seocho/test_agent_memory_example.py \
+  tests/seocho/test_ontology_agent.py \
+  tests/seocho/test_ontology_service.py \
+  tests/seocho/test_finance_quickstart.py \
+  tests/seocho/test_structured_engine_wiring.py \
+  tests/seocho/test_repair_loop.py \
+  tests/seocho/test_grounded_text2cypher.py \
   tests/seocho/test_structured_organ_fixes.py \
   tests/seocho/test_prompt_prefix_stability.py \
   tests/seocho/test_run_spec.py \

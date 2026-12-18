@@ -25,7 +25,12 @@ import time
 from abc import ABC, abstractmethod
 from typing import Any, Dict, List, Optional, Sequence
 
-from seocho.cypher_ident import IDENT_RE, is_valid_identifier, quote_identifier
+from seocho.cypher_ident import (
+    IDENT_RE,
+    QUOTED_OR_COMMENT_RE,
+    is_valid_identifier,
+    quote_identifier,
+)
 from seocho.ontology import Ontology
 
 logger = logging.getLogger(__name__)
@@ -140,15 +145,6 @@ class WorkspaceScopeViolationError(ValueError):
         self.reason = reason
 
 
-# Scan in source order so comment markers in a string (e.g. a URL) do
-# not remove a real predicate. Retain a literal token for equality checks.
-_SCOPE_TOKEN_RE = re.compile(
-    r"(?P<identifier>`(?:[^`]|``)*`)"
-    r"""|(?P<literal>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
-    r"|//[^\r\n]*|/\*.*?\*/",
-    re.DOTALL,
-)
-
 # Widening tautologies that neutralize a WHERE scope even when $workspace_id is
 # named elsewhere. Matched on comment-stripped, whitespace-normalized, upper-
 # cased text. Defense-in-depth, not exhaustive.
@@ -189,7 +185,7 @@ def _scope_check_text(cypher: str) -> str:
             return names[name]
         return "''" if match.lastgroup == "literal" else " "
 
-    return _SCOPE_TOKEN_RE.sub(mask, cypher)
+    return QUOTED_OR_COMMENT_RE.sub(mask, cypher)
 
 
 # Constructs that rebind variables (WITH), fuse result sets (UNION), or expand

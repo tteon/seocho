@@ -26,12 +26,22 @@ from __future__ import annotations
 
 import re
 
-__all__ = ["IDENT_RE", "is_valid_identifier", "quote_identifier", "label_clause", "quote_string_literal"]
+__all__ = ["IDENT_RE", "QUOTED_OR_COMMENT_RE", "is_valid_identifier", "quote_identifier", "label_clause", "quote_string_literal"]
 
 # Neo4j simple identifier: a letter or underscore, then letters/digits/
 # underscores. Anything else must go through ``quote_identifier`` (or be
 # rejected up front with ``is_valid_identifier``).
 IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
+
+
+# Scan in source order so comment markers in a string (e.g. a URL) do
+# not remove a real predicate. Keep the token type available to each caller.
+QUOTED_OR_COMMENT_RE = re.compile(
+    r"(?P<identifier>`(?:[^`]|``)*`)"
+    r"""|(?P<literal>'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*")"""
+    r"|//[^\r\n]*|/\*.*?\*/",
+    re.DOTALL,
+)
 
 
 def is_valid_identifier(value: str) -> bool:

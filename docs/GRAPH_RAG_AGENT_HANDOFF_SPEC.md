@@ -98,6 +98,19 @@ If required slots are absent:
 
 Conservative incompleteness is better than fluent fabrication.
 
+### 3a. Preserve the role of a parameter
+
+In the structured engine, only unambiguous node names are eligible for
+canonicalization. For example, given `a.name = $who AND r.currency = $cur`,
+the resolver can map `atlas` to `Atlas`. It must preserve `USD` even when the
+same workspace contains an account named `USD Exchange`.
+
+The current recognizer covers simple node maps and direct `name` equality
+and list membership tests. A parameter also used as a code, or used in
+a query with variable rebinding, keeps its input value. An alias can
+therefore miss in more complex queries. This step does not grant access or
+replace query validation.
+
 ### 3b. Graph-CoT Agent Lane Stays Typed
 
 When the semantic query surface runs with `query_mode="graph_cot"`, keep the

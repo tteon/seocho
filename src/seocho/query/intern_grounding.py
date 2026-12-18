@@ -28,6 +28,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from ..cypher_ident import QUOTED_OR_COMMENT_RE, is_valid_identifier
 from ..index.identity import compute_node_identity
 
 # Capitalized multi-word spans (Acme, Apple Inc., Bank of America) — a cheap mention
@@ -40,6 +41,48 @@ _CAPWORD_RE = re.compile(r"[A-Z][\w&.\-]*")
 _STOP = {"what", "which", "who", "whom", "whose", "when", "where", "why", "how",
          "compare", "list", "show", "find", "give", "did", "does", "is", "are",
          "the", "a", "an", "and", "or", "of", "for", "in", "on", "to"}
+
+
+# Recognize only direct node-name bindings. The caller uses the returned keys
+# for optional canonicalization, never for validating or authorizing a query.
+_NODE = re.compile(
+    r"(?:\b(?i:MATCH)|[>,\-])\s*\(\s*(?P<var>\w+)?\s*(?::\s*\w+\s*)*"
+    r"(?:\{(?P<props>[^{}()]*)\})?\s*\)"
+)
+_NAME_IN_MAP = re.compile(r"(?:^|,)\s*name\s*:\s*\$(\w+)\s*(?=,|$)")
+_NAME_TEST = re.compile(
+    r"\b(?i:WHERE|AND|OR)\s+([A-Za-z_]\w*)\s*\.\s*name\s*(?:=|(?i:\bIN\b))\s*\$(\w+)"
+    r"(?=\s*(?:$|\b(?i:AND|OR|RETURN|MATCH|OPTIONAL|ORDER|LIMIT)\b))"
+)
+
+
+def node_name_parameters(cypher: str) -> set[str]:
+    """Return parameters used exclusively as node names in simple MATCH reads.
+
+    Preserve the supplied value for mixed uses, expressions and rebinding.
+    Parameter spelling (e.g. $name or $currency) says nothing about its role.
+    """
+    def mask(token: re.Match[str]) -> str:
+        if token.lastgroup == "identifier":
+            value = token[0][1:-1]
+            return value if is_valid_identifier(value) else "?"
+        return "?" if token.lastgroup == "literal" else " "
+
+    text = QUOTED_OR_COMMENT_RE.sub(mask, cypher)
+    if re.search(r"\b(WITH|UNION|UNWIND|CALL)\b", text, re.IGNORECASE):
+        return set()
+    predicates = re.split(r"\bRETURN\b", text, maxsplit=1, flags=re.IGNORECASE)[0]
+    nodes = set()
+    names: Counter[str] = Counter()
+    for node in _NODE.finditer(predicates):
+        if node["var"]:
+            nodes.add(node["var"])
+        names.update(_NAME_IN_MAP.findall(node["props"] or ""))
+    for var, key in _NAME_TEST.findall(predicates):
+        if var in nodes:
+            names[key] += 1
+    uses = Counter(re.findall(r"\$(\w+)", text))
+    return {key for key, count in names.items() if count == uses[key]}
 
 
 @dataclass

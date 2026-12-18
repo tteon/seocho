@@ -233,3 +233,11 @@ class TestCoverageStats:
         stats = onto.coverage_stats(store)
         assert stats["node_coverage"]["details"][0]["label"] == "Person"
         assert stats["node_coverage"]["details"][0]["count"] == 42
+
+
+def test_coverage_keeps_display_names_separate_from_identifiers() -> None:
+    from seocho.cypher_ident import quote_identifier, quote_string_literal
+
+    name = "Owner's Ledger"
+    assert quote_identifier(name) == "`Owner's Ledger`"
+    assert quote_string_literal(name) == r"'Owner\'s Ledger'"

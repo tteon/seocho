@@ -45,11 +45,10 @@ from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple, Union
-from ..cypher_ident import quote_identifier, quote_string_literal
 
 import yaml
 
-from seocho.cypher_ident import IDENT_RE as _LABEL_RE  # canonical identifier regex
+from seocho.cypher_ident import IDENT_RE as _LABEL_RE, quote_identifier, quote_string_literal
 
 # ---------------------------------------------------------------------------
 # Enums

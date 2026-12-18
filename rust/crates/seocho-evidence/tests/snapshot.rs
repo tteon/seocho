@@ -1,5 +1,7 @@
 use seocho_evidence::{Access, Error, Revision, Ticket, View, MAX_BYTES};
-use seocho_lifecycle::{ActivateRequest, LifecycleBackend, Scope, SqliteBackend, SystemClock};
+use seocho_lifecycle::{
+    ActivateRequest, LifecycleBackend, PointerReader, Scope, SqliteBackend, SystemClock,
+};
 use std::{path::PathBuf, sync::Arc};
 type Test = Result<(), Box<dyn std::error::Error>>;
 type Db = SqliteBackend<SystemClock>;
@@ -139,6 +141,32 @@ fn concurrent_rotation_with_same_version_and_content_discards_result() -> Test {
 }
 
 #[test]
+fn read_only_worker_observes_committed_rotation() -> Test {
+    let (dir, mut writer, scope) = fixture()?;
+    let missing = dir.0.join("missing");
+    assert!(PointerReader::open(&missing).is_err());
+    assert!(!missing.exists());
+    let empty = dir.0.join("empty");
+    std::fs::write(&empty, [])?;
+    assert!(PointerReader::open(&empty).is_err());
+
+    let reader = PointerReader::open(writer.path())?;
+    let observe = || Revision::observe_reader(&reader, &scope, Some(access()));
+    assert_eq!(observe()?, pin(&writer, &scope)?);
+    assert_eq!(
+        Revision::observe_reader(&reader, &scope, None),
+        Err(Error::Denied)
+    );
+    let ticket = Ticket::new(pin(&writer, &scope)?, b"abc")?;
+    let view = View::local(ticket, Arc::from(b"abc".as_slice()), observe()?)?;
+    assert_eq!(view.evaluate(observe, <[u8]>::len)?, 3);
+    let outcome = view.evaluate(observe, |_| activate(&mut writer, &scope, Some((0, 0))));
+    assert!(matches!(outcome, Err(Error::Stale)));
+    assert_eq!(observe()?, pin(&writer, &scope)?);
+    Ok(())
+}
+
+#[test]
 fn invalid_inputs_are_rejected() -> Test {
     let (_dir, db, scope) = fixture()?;
     assert_eq!(Revision::observe(&db, &scope, None), Err(Error::Denied));
@@ -187,16 +215,14 @@ mod linux {
         let Some(path) = std::env::var_os("SEOCHO_TEST_EVIDENCE_DB") else {
             return Ok(());
         };
-        let db = Db::open(std::path::Path::new(&path), SystemClock)?;
+        let db = PointerReader::open(std::path::Path::new(&path))?;
         let scope = Scope::new("a", "items")?;
-        let ticket = Ticket::new(pin(&db, &scope)?, b"abc")?;
-        let view = View::attach(ticket, File::open("/proc/self/fd/0")?, pin(&db, &scope)?)?;
+        let observe = || Revision::observe_reader(&db, &scope, Some(access()));
+        let ticket = Ticket::new(observe()?, b"abc")?;
+        let view = View::attach(ticket, File::open("/proc/self/fd/0")?, observe()?)?;
         for _ in 0..20 {
             assert_eq!(
-                view.evaluate(
-                    || pin(&db, &scope),
-                    |v| v.iter().map(|b| u64::from(*b)).sum::<u64>()
-                )?,
+                view.evaluate(observe, |v| v.iter().map(|b| u64::from(*b)).sum::<u64>())?,
                 294
             );
         }

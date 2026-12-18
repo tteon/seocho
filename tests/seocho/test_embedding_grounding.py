@@ -69,8 +69,63 @@ def test_embedding_scorer_plugs_into_ground() -> None:
     assert ranked[0][0] == "HEADQUARTERED_IN"
 
 
-def test_make_fastembed_scorer_returns_none_or_callable() -> None:
-    # Never raises: returns a callable when fastembed+model are present,
-    # else None (caller falls back to lexical). Both are acceptable in CI.
+def test_make_fastembed_scorer_returns_none_or_callable(monkeypatch) -> None:
+    import sys
+
+    monkeypatch.setitem(sys.modules, "fastembed", None)
+    # Keep the offline suite independent of model downloads.
     s = make_fastembed_scorer()
-    assert s is None or callable(s)
+    assert s is None
+
+
+def test_batch_preserves_order_and_reuses_duplicate_vectors() -> None:
+    captured = []
+    table = {"city": [1.0, 0.0], "founded": [0.0, 1.0], "located": [1.0, 0.0]}
+
+    def embed(texts):
+        captured.extend(texts)
+        return [table[t] for t in texts]
+
+    scorer = EmbeddingScorer(embed)
+    assert scorer.score_many("city", ["located", "founded", "located", ""]) == [1, 0, 1, 0]
+    assert sorted(captured) == sorted(table)
+    assert scorer.score_many("", ["new"]) == [0]
+    assert scorer.score_many("new", []) == []
+    assert sorted(captured) == sorted(table)
+
+
+def test_dimension_mismatch_cannot_silently_rank_a_different_model() -> None:
+    import pytest
+
+    scorer = EmbeddingScorer(_fake_embed({"city": [1.0], "located": [1.0, 0.0]}))
+    with pytest.raises(ValueError):
+        ground("city", ["located"], scorer=scorer)
+
+
+def test_batched_grounding_does_not_change_callable_or_lexical_ties() -> None:
+    values = {"q": [1.0, 0.0], "b": [1.0, 0.0], "a": [1.0, 0.0]}
+    scorer = EmbeddingScorer(_fake_embed(values))
+    assert ground("q", ["b", "a"], scorer=scorer) == [("a", 1.0), ("b", 1.0)]
+    assert ground("q", ["b", "a"], scorer=lambda q, c: 0.75, top_k=1) == [("a", 0.75)]
+
+
+def test_native_batch_dispatch_and_custom_scorer(monkeypatch) -> None:
+    from seocho.query import embedding_grounding as module
+
+    calls = []
+
+    def batch(q, v):
+        calls.append(len(v))
+        return [_cosine(q, item) for item in v]
+
+    monkeypatch.setattr(module, "_native_scores", batch)
+    vectors = {"q": [1.0, 0.0], "a": [1.0, 0.0], "b": [0.0, 1.0]}
+    assert ground("q", ["a", "b"], scorer=EmbeddingScorer(_fake_embed(vectors))) == [("a", 1.0)]
+    assert calls == [2]
+
+    class Custom(EmbeddingScorer):
+        def __call__(self, intent, candidate):
+            return 0.97
+
+    assert ground("q", ["b"], scorer=Custom(_fake_embed(vectors))) == [("b", 0.97)]
+    assert calls == [2]

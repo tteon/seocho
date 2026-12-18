@@ -18,6 +18,11 @@ from __future__ import annotations
 import math
 from typing import Callable, Dict, List, Optional, Sequence
 
+try:
+    from seocho_core._native import score_candidates as _native_scores
+except ImportError:
+    _native_scores = None
+
 # embed_fn: a batch embedder — list[str] -> list[list[float]].
 EmbedFn = Callable[[Sequence[str]], List[List[float]]]
 
@@ -47,6 +52,28 @@ class EmbeddingScorer:
         if text not in self._cache:
             self._cache[text] = list(self._embed_fn([text])[0])
         return self._cache[text]
+
+    def score_many(self, intent: str, candidates: Sequence[str]) -> List[float]:
+        """Compute one ranking in a single native call when the extension is available.
+
+        Candidate indices remain local to this request. Unset labels keep
+        their zero score and are never sent to the embedding provider.
+        """
+        scores = [0.0] * len(candidates)
+        present = [i for i, text in enumerate(candidates) if text]
+        if not intent or not present:
+            return scores
+        query = self._vec(intent)
+        vectors = [self._vec(candidates[i]) for i in present]
+        if not query or any(len(v) != len(query) for v in vectors):
+            raise ValueError("invalid embedding dimension")
+        raw = (_native_scores(query, vectors) if _native_scores is not None
+               else [_cosine(query, v) for v in vectors])
+        for i, value in zip(present, raw, strict=True):
+            if not math.isfinite(value):
+                raise ValueError("invalid embedding score")
+            scores[i] = round(value, 4)
+        return scores
 
     def __call__(self, intent: str, candidate: str) -> float:
         if not intent or not candidate:

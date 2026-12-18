@@ -1228,6 +1228,7 @@ name = "seocho-core"
 version = "0.1.0"
 dependencies = [
  "pyo3",
+ "seocho-query",
  "serde",
  "serde_json",
 ]
@@ -1288,6 +1289,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "seocho-query"
+version = "0.1.0"
 
 [[package]]
 name = "seochod"

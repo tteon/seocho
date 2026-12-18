@@ -136,7 +136,7 @@ def test_cypher_validator_rejects_unbounded_or_over_budget_generated_plan():
     assert "result_limit_exceeded" in validation["violations"]
 
 
-def test_cypher_validator_requires_node_binding_only_for_anchored_plans():
+def test_cypher_validator_requires_node_binding_only_for_anchored_plans() -> None:
     validator = CypherQueryValidator()
     unanchored = CypherPlan(
         database="kgnormal",

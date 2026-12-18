@@ -13,65 +13,48 @@
 [Your data & experiments](docs/EXPERIMENT_PLATFORM.md) ·
 [Examples](examples/) · [Contributing](CONTRIBUTING.md)
 
-SEOCHO connects document indexing and graph-grounded answering through the same
-ontology. Define your entities, relationships and constraints; ingest your data;
-then inspect the graph evidence behind agent answers.
-
-It ships as a **Python SDK** and an optional **HTTP runtime**. You own the data,
-graph database, model provider and operational evidence.
+Give SEOCHO a few notes about a company and a schema for people, companies
+and products. Ask **“Who is the CEO of Acme Corp?”** and inspect the evidence
+for the answer in a saved report. The same ontology guides both indexing and
+retrieval.
 
 ```mermaid
-flowchart LR
-    D[Files and source connectors] --> I[Indexing]
-    O[Ontology and policies] --> I
-    I --> G[(Graph database)]
-    O --> Q[Query and answering]
-    G --> Q
-    Q --> A[Answer and supporting evidence]
-    I --> R[Run reports and diagnostics]
-    Q --> R
+flowchart TD
+    A["Company notes"] --> B["Index with schema.yaml"]
+    B --> C[("Graph memory")]
+    C --> D["Ask who leads Acme"]
+    D --> E["Inspect answer and evidence"]
 ```
 
-## What you can do
-
-| Workflow | SEOCHO provides | Inspect |
-|---|---|---|
-| Build graph memory | extraction, validation and graph shaping against your ontology | indexed facts, file failures and validation results |
-| Ask questions | schema-aware query and answer paths | support status, missing slots and available graph evidence |
-| Bring existing data | files and source connectors feeding the indexing path | normalized records and run specifications |
-| Evaluate a change | reproducible run/sweep workflows and saved-run comparison | matched inputs, per-question changes and failed stages |
-| Serve agents | an HTTP runtime with policy checks and workspace propagation | runtime responses, traces and deployment configuration |
-
-**Current scope:** alpha software; DozerDB is the graph baseline and OpenAI Agents
-SDK is the agent runtime baseline. The first-run CLI requires a DozerDB/Neo4j Bolt
-endpoint. Run completion is execution evidence, not proof of answer correctness,
-backend interchangeability or production readiness.
+In the sample, look for **Jane Park → CEO_OF → Acme Corp**. A correct name
+alone could come from a guess. Check the relationship and compare it with
+`docs/acme.md` before accepting the answer.
 
 ## Run your first project
 
-You need Python 3.10–3.12, [uv](https://docs.astral.sh/uv/), a running
-DozerDB/Neo4j database, and a model-provider key. Use the
-[deployment guide](docs/RUNTIME_DEPLOYMENT.md) if you need a graph service.
+Start with the CLI on Python 3.10–3.12 and [uv](https://docs.astral.sh/uv/).
+The first check reads local files. The live step uses a model provider and
+writes to a graph database.
 
 ```bash
-uv venv
+uv venv --python 3.12
 source .venv/bin/activate
 uv pip install "seocho[local]"
 seocho new hello-seocho
 cd hello-seocho
+MARA_API_KEY=offline-example seocho run --dry-run
 ```
 
-Export your provider key; MARA is the default preset:
+The placeholder applies to that command only. Expect **3 Markdown files,
+4 node types, 5 relationships and 3 questions**. Preflight checks that the
+provider variable is present. It skips model calls and database connections.
 
-```bash
-export MARA_API_KEY=...
-export NEO4J_URI=bolt://localhost:7687
-export NEO4J_USER=neo4j
-export NEO4J_PASSWORD=...
-```
-
-In the generated `seocho.run.yaml`, replace `graph` and set an existing target
-`database` (use a separate database for experiments):
+For a live run, use a **dedicated test instance** of DozerDB or Neo4j.
+Set `MARA_API_KEY`, `NEO4J_URI`, `NEO4J_USER` and `NEO4J_PASSWORD` in your
+shell or secret manager. In the generated `seocho.run.yaml`, replace the
+single `graph:` line with this block. The example uses the test instance's
+existing default database. If you provisioned a named database, use that
+name here and in the SDK example.
 
 ```yaml
 graph:
@@ -86,14 +69,28 @@ seocho run --dry-run
 seocho run
 ```
 
-Dry-run validates local configuration and structured inputs without model calls.
-A real run also checks the target database, indexes the sample documents, asks
-the declared questions and saves `report.md` / `report.json` in a unique `runs/`
-directory. Open the report's status and diagnostics first.
+Open `report.md` in the printed run directory. Read the status and failed
+stages first, then inspect each answer's support and missing information.
+Use `report.json` for programmatic comparisons. Each live run can incur model
+charges. See [Quickstart](QUICKSTART.md) for provider choices, the local
+stack and common setup errors.
 
-Other providers are selected with `models.default: provider/model`; see
-[Run Specs](docs/RUN_SPECS.md). From a source checkout, use
-`uv sync --locked --extra dev` and prefix commands with `uv run`.
+## What you can do
+
+| Goal | Start here | Prerequisite |
+|---|---|---|
+| Index files and check answers | [CLI run specs](docs/RUN_SPECS.md) | An ontology, source files and questions |
+| Use existing systems as sources | [Connectors](docs/CONNECTORS.md) | Read access to the selected source |
+| Embed SEOCHO in a Python service | [Local SDK](#use-the-python-sdk-or-http-runtime) | Graph and model configuration |
+| Call an existing service | [Remote SDK](docs/SDK_CONTRACT.md) | A running HTTP runtime and access to its workspace |
+| Explore in a browser | [Local stack](QUICKSTART.md#5-connect-to-a-runtime) | Docker Compose, `make setup-env` and `make up` |
+| Compare two runs offline | [Experiment platform](docs/EXPERIMENT_PLATFORM.md) | Two saved run directories |
+
+SEOCHO is alpha software. DozerDB and the OpenAI Agents SDK are the baseline
+graph and agent runtimes. The CLI and Python SDK own the first-run workflow.
+The [Rust workspace](rust/crates/) includes separate components for tasks
+such as [graph projection](docs/decisions/ADR-0219-rust-dozer-projection-daemon.md).
+The sample runs without a Rust build.
 
 ## Use your data and compare changes
 
@@ -141,7 +138,8 @@ quality and performance claims require appropriate live evaluation.
 
 ## Use the Python SDK or HTTP runtime
 
-The same project ontology can be used from Python:
+Run this from the sample directory with the live environment above. Use a
+fresh graph if you want to evaluate the SDK independently of the CLI run.
 
 ```python
 import os
@@ -162,10 +160,16 @@ finally:
 ```
 
 Use `Seocho.remote("http://localhost:8001")` for an existing runtime service.
+For a local Compose deployment the UI defaults to `http://localhost:8501`.
 See the [SDK guide](docs/PYTHON_INTERFACE_QUICKSTART.md),
 [SDK contract](docs/SDK_CONTRACT.md) and [backend extension contracts](docs/PLUGIN_SURFACE.md).
-Source connectors ingest data; backend adapters control where SEOCHO executes
-and stores it. They serve different roles.
+Source connectors ingest data. Backend adapters control where SEOCHO executes
+queries and stores the graph.
+
+When reusing an answer from another analytics system, keep a reference to
+the original source, the definition version and the caller's permitted scope.
+Recheck access and freshness at the source before sharing that evidence with
+another agent. A workspace name alone cannot grant access to the source.
 
 ## Find the right code
 

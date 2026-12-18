@@ -1,5 +1,10 @@
 # Decision Log
 
+## 2026-12-18
+
+- [Proposed] `ADR-0240-rust-execution-ownership.md` (proposes amendments to ADR-0155 and ADR-0163)
+  - migrate execution by compatibility tests, starting with read-only evidence under the existing lifecycle authority
+
 ## 2026-10-23
 
 - [Proposed] `ADR-0239-rust-lifecycle-authority.md` (amends ADR-0163)

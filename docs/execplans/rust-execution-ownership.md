@@ -1,0 +1,103 @@
+# Move SEOCHO execution to the Rust workspace
+
+
+## Purpose / Big Picture
+
+
+A worker should read an authorized result several times without changing its meaning. The final target is a standalone Rust runtime with equivalent CLI, agent, HTTP and storage behavior. A Python client can keep the existing SDK surface. This plan tracks [#794](https://github.com/tteon/seocho/issues/794) and [ADR-0240](../decisions/ADR-0240-rust-execution-ownership.md).
+
+
+## Progress
+
+
+- [x] Inventory the main checkout at eeb62a8 and identify the existing lifecycle authority.
+- [x] Implement immutable local views and sealed Linux shared views. Exercise rotation and four reader processes.
+- [ ] Move ranking and typed graph compilation behind tested Rust interfaces.
+- [ ] Move planner selection, response synthesis orchestration, evidence policy and memory publication.
+- [ ] Migrate graph and catalog connectors, indexing, extraction and storage adapters.
+- [ ] Reproduce CLI, agent tools, tracing, HTTP and SDK compatibility. Verify the standalone install with no interpreter available.
+
+
+## Surprises & Discoveries
+
+
+The SDK alone has 316 Python files at the baseline. A native extension alone cannot deliver an independent runtime. The lifecycle crate already supplies revision observations. A safe sealed-file mapping API permits the workspace to retain its unsafe-code prohibition.
+
+
+## Decision Log
+
+
+Start with evidence reuse. Keep the established OpenAI Agents SDK, DozerDB graph backend, tracing modes and offline ontology processing working until equivalent replacements pass their tests. A default route change is a separate review. Avoid changing the meaning of existing database pointers to encode query results.
+
+
+## Outcomes & Retrospective
+
+
+The first slice exposes an optional Rust API. Separate processes can retain a sealed view after the publishing handle is closed. No SDK traffic is redirected. Memory savings and answer quality remain separate evaluation questions.
+
+
+## Context and Orientation
+
+
+Start in rust/crates/seocho-evidence/src/lib.rs. A revision is a current read of the lifecycle pointer joined to an authorized purpose, actor, policy, snapshot, request and model. A ticket binds this revision to an expected length and digest. A view borrows the bytes for one computation. The Linux implementation in src/linux.rs seals a memory file against subsequent writes and resizing.
+
+
+## Plan of Work
+
+
+Port one owner at a time from src/seocho, runtime and extraction. Use the existing Python behavior as a comparison until the equivalent Rust executable passes a recorded workload. Match request identity, answer content, row multiplicity, missing evidence, traces and denied actions. Every remaining Python entry point must be classified as a binding, replaced implementation, external dependency or explicit unsupported gap. Keep aliases, typed parameters, graph direction and workspace tests from the query suite. Do not promote an implementation that silently chooses another planner.
+
+
+## Concrete Steps
+
+
+From the repository root with Rust 1.94.1, Python 3.12 and the locked CI environment, run the following. The workspace includes a Python binding, so its shared library must be on the loader path when using a standalone Python installation.
+
+    cd rust
+    cargo test --locked -p seocho-evidence
+    cargo clippy --locked --workspace --all-targets -- -D warnings
+    cargo test --locked --workspace
+    cd ..
+    bash scripts/ci/run_basic_ci.sh
+
+
+## Validation and Acceptance
+
+
+On Linux, the four-process test issues a sealed descriptor to each reader. Each must read the original bytes twenty times. The tests must refuse altered bytes, another workspace, changed policy and a fresh token with identical ontology content. The second authorization check must drop results computed during a revocation. The lifecycle suite separately verifies competing writers. Assertions about live behavior require independent service tests. The final gate is a clean standalone deployment, a replay of supported workloads and a rollback drill.
+
+
+## Idempotence and Recovery
+
+
+Tests create private temporary databases. Rerun them without touching existing catalogs. On stale context, drop the view and request new evidence. Never retry under an old authorization. During rollout retain the last verified execution route, discard transient objects on rollback and leave durable revisions intact.
+
+
+## Artifacts and Notes
+
+
+Keep synthetic cases in rust/crates/seocho-evidence/tests/snapshot.rs. Do not commit raw inputs, caller details or service logs. Record the exact host, service versions and scope for any published timing.
+
+
+## Interfaces and Dependencies
+
+
+Revision::observe reads the existing SQLite authority. View::local accepts an immutable allocation. Publication::issue duplicates a sealed Linux descriptor after checking the caller's observation. View::attach verifies it. View::evaluate invokes the host's observation callback twice. The host authenticates both the control channel and workers.
+
+
+## SEOCHO Evidence Contract
+
+
+A required slot is a fact needed to answer, such as currency or time range. An ontology signal records which definition guided that decision. A relationship path identifies directed edges supplying the evidence. An evidence bundle groups those facts with their source revision. Missing or disputed bindings must prevent publication when the question depends on them.
+
+
+## SEOCHO Review Panel
+
+
+Semantic review requires an equal-answer comparison, including ambiguous aggregation. Engineering review keeps one authority and separates transport from release. Systems review requires comparison with retained local copies as well as sockets. Reject a default mapping change if extra work outweighs the savings.
+
+
+## Cost, Latency, and Provider Policy
+
+
+The evidence library calls no model. Report the first transfer separately from repeated fully consumed reads. Measure CPU, faults, proportional memory, p50, p95 and p99 across payloads and reader counts. Record input tokens and tool calls separately when the agent is added. Keep model choice fixed between retrieval arms.

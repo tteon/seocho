@@ -162,10 +162,14 @@ identity, workspace isolation and the accuracy of its sources.
 
 `agent.sync(workspace_id, limit=128)` reads one page (default 100, maximum
 1,000). The built-in `DozerGraph` sends consecutive facts together. Each
-archive runs separately, after earlier facts and before later ones. Keep
-calling until the result is zero. If a graph write or acknowledgment fails,
-retry with the same page size. Some graph writes may already have committed.
-A limit of one restores single-row writes for new pages.
+archive runs separately, after earlier facts and before later ones. A subclass
+or an instance with its own `apply` still receives individual calls.
+
+Keep calling until the result is zero. Retry a failed page from its first
+unacknowledged event. Some graph writes may already have committed. A
+shorter retry can temporarily restore a fact until its archive is replayed
+on a later page. Use the agent for reads and let the backlog drain. A limit
+of one selects single-row writes.
 
 For larger journals, an operator can create a range index in the projection
 database. Check the query plan for both merging facts and archiving by

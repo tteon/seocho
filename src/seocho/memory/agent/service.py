@@ -290,8 +290,8 @@ class OntologyAgent:
                         e.memory_id if isinstance(e, MemoryRevision) else e.aggregate_id
                     )
                     changes.append((key, e.sequence, e.payload))
-            # Keep custom adapters and subclasses on their existing apply path.
-            if type(self.graph) is DozerGraph:
+            # Preserve custom adapters, subclasses and per-instance apply hooks.
+            if type(self.graph) is DozerGraph and "apply" not in vars(self.graph):
                 self.graph.apply_batch(ws, changes)
             else:
                 for key, seq, data in changes:

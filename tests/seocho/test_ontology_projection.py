@@ -100,3 +100,17 @@ def test_dozer_keeps_distinct_revisions_for_one_slot() -> None:
     assert (old["seq"], new["seq"]) == (4, 5)
     assert old["left"] == new["left"]
     assert old["right"] != new["right"]
+
+
+def test_dozer_instance_apply_hook_observes_every_change(monkeypatch) -> None:
+    agent, _, run = projection()
+    traced = MagicMock()
+    monkeypatch.setattr(agent.graph, "apply", traced)
+    assert agent.sync("w") == 4
+    assert [call.args[:3] for call in traced.call_args_list] == [
+        ("w", "a", 1),
+        ("w", "b", 2),
+        ("w", "a", 3),
+        ("w", "a", 4),
+    ]
+    run.assert_not_called()

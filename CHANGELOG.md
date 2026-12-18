@@ -6,6 +6,12 @@ All notable changes to this project are documented here. Versioning follows
 ## [Unreleased]
 
 ### Changed
+- Local structured queries skip answer synthesis on a validation rejection or
+  an empty read. Check `answer_source` to distinguish the two outcomes.
+  A row containing a zero count still reaches synthesis.
+- Local clients raise `RuntimeError` for `get`, `search`, `search_with_context`
+  and `delete` before attempting an HTTP request. Use `Seocho.remote` for
+  those memory operations. Remote archive semantics are unchanged.
 - **`SeochoCredentialError` on missing LLM credentials.** Constructing an LLM
   backend (including via `Seocho.local(...)`) with no API key now raises a
   SEOCHO-native error naming the actual provider and its environment

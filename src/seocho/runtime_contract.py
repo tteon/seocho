@@ -14,6 +14,7 @@ QUERY_MODE_VALUES = ("semantic", "graph_cot")
 
 
 class RuntimePath:
+    ONTOLOGY_AGENT = "/api/ontology-agent"
     API_MEMORIES = "/api/memories"
     API_MEMORIES_BATCH = "/api/memories/batch"
     API_MEMORY = "/api/memories/{memory_id}"

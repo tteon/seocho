@@ -2,6 +2,12 @@
 
 ## 2026-12-18
 
+- [Proposed] [ADR-0242](ADR-0242-ontology-agent-runtime.md)
+  - isolate opt-in agent runtime, directed reads, temporal writes and external metrics
+
+- [Proposed] [ADR-0241](ADR-0241-agent-memory-evidence.md)
+  - tie answers to authorized revisions, projection freshness and request-scoped receipts
+
 - [Proposed] `ADR-0240-rust-execution-ownership.md` (proposes amendments to ADR-0155 and ADR-0163)
   - migrate execution by compatibility tests, starting with read-only evidence under the existing lifecycle authority
 

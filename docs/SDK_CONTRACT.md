@@ -11,6 +11,39 @@ This file pairs with `tests/seocho/test_user_facing_edge_cases.py`. Every
 the fix lands. When a fix lands, the matching test must be updated to assert
 the desired behavior.
 
+## Memory operations by client
+
+Local and HTTP clients both expose `add()` and `ask_response()`. Use
+[query routing](QUERY_ARCHITECTURE.md#text2cypher-in-the-local-sdk) to
+decide which diagnostics to inspect.
+
+| Operation | Local | HTTP |
+|---|---|---|
+| `get`, `search`, `search_with_context` | Raises `RuntimeError` before any HTTP call | Uses the memory API in the configured workspace |
+| `delete(memory_id)` | Raises `RuntimeError` before any HTTP call | Archives a memory |
+| `delete_source(source_id)` | Removes indexed source data from the selected graph | Local engine only |
+
+Archiving does not certify permanent removal from all derived stores.
+Treat source deletion as a separate, destructive operation. Keep scope and
+freshness checks with the application that releases an answer. See
+[agent memory and evidence](AGENT_MEMORY.md).
+
+### Reviewed facts
+
+The synchronous facade accepts `FactInput` and `EvidenceQuery` from
+`seocho.memory.agent`. These explicit calls require a trusted injected
+`ontology_agent` with four scope IDs or a remote service with the ontology
+router and authenticated session. They reject mixed indexing, routing and
+identity overrides. An injected memory-only client rejects plain writes
+and questions. Existing graph and chat clients retain their default routes.
+
+`add(value, fact=...)` returns a committed `Memory` with a slot ID,
+revision and journal sequence. A slot is meaningful only within this agent
+workspace. Use the agent's archive operation for these slots.
+`ask(question, evidence=...)` returns an empty string when support fails.
+`ask_response` preserves the status and any receipt in `answer_envelope`.
+HTTP and storage errors propagate. See [the example](AGENT_MEMORY.md#using-the-client).
+
 ## 1. Status legend
 
 | Mark | Meaning |

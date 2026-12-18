@@ -179,3 +179,17 @@ def test_client_bundle_helper_rehydrates_from_bundle(monkeypatch) -> None:
     assert client is expected
     assert calls["bundle_source"] == "portable.bundle.json"
     assert calls["workspace_id"] == "tenant-a"
+
+
+def test_local_memory_operations_cannot_fall_through_to_http() -> None:
+    import pytest
+
+    session = _FakeSession([])
+    client = Seocho(ontology=Ontology(name="local"), graph_store=object(), llm=object(), session=session)
+    try:
+        for operation in (client.get, client.search, client.search_with_context, client.delete):
+            with pytest.raises(RuntimeError, match="Seocho.remote"):
+                operation("example")
+        assert session.calls == []
+    finally:
+        client.close()

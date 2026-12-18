@@ -4,6 +4,8 @@ from .types import (
     Access,
     Answer,
     Binding,
+    FactInput,
+    EvidenceQuery,
     MetricPlugin,
     MetricRequest,
     MetricResult,
@@ -15,16 +17,19 @@ from .working import WorkingMemory
 
 from .graph import InMemoryGraph, DozerGraph
 from .service import OntologyAgent
-from .postgres import PostgresJournal
+from .postgres import PostgresJournal, PostgresWorkingMemory
 
 __all__ = [
     "PostgresJournal",
+    "PostgresWorkingMemory",
     "OntologyAgent",
     "InMemoryGraph",
     "DozerGraph",
     "Access",
     "Answer",
     "Binding",
+    "FactInput",
+    "EvidenceQuery",
     "MetricPlugin",
     "MetricRequest",
     "MetricResult",

@@ -62,6 +62,8 @@ class Principal:
     role: str
     workspace_id: Optional[str]
     authenticated: bool
+    agent_id: Optional[str] = None
+    session_id: Optional[str] = None
 
 
 # Anonymous principal used when auth is disabled. authenticated=False signals the
@@ -89,6 +91,8 @@ def issue_token(
     subject: str,
     role: str,
     workspace_id: Optional[str] = None,
+    agent_id: Optional[str] = None,
+    session_id: Optional[str] = None,
     ttl_seconds: int = 3600,
     now: Optional[float] = None,
 ) -> str:
@@ -102,6 +106,10 @@ def issue_token(
         "ws": workspace_id,
         "exp": int(issued + ttl_seconds),
     }
+    if agent_id is not None or session_id is not None:
+        if not (agent_id and session_id):
+            raise ValueError("Both agent and session are required")
+        payload.update(agent_id=agent_id, session_id=session_id)
     payload_b64 = _b64e(
         json.dumps(payload, separators=(",", ":"), sort_keys=True).encode("utf-8")
     )
@@ -143,6 +151,8 @@ def verify_token(token: str, secret: str, *, now: Optional[float] = None) -> Pri
         role=role,
         workspace_id=payload.get("ws"),
         authenticated=True,
+        agent_id=payload.get("agent_id"),
+        session_id=payload.get("session_id"),
     )
 
 

@@ -26,6 +26,10 @@ without being the current CEO.
 
 ## See a correction take effect
 
+For a reviewed change to a remembered definition, try [the ontology memory example](examples/agent_memory/ontology_demo.py).
+Use [structured facts and evidence queries](docs/AGENT_MEMORY.md#using-the-client)
+to check an answer again before another agent reuses it.
+
 Run the [offline example](examples/agent_memory/receipt.py) from a source
 checkout with [uv](https://docs.astral.sh/uv/). It needs no API key or database.
 
@@ -133,5 +137,3 @@ credentials and generated run reports out of Git.
 
 [Report a bug](https://github.com/tteon/seocho/issues/new/choose) ·
 [Security policy](SECURITY.md) · [Changelog](CHANGELOG.md) · [MIT license](LICENSE)
-
-For a reviewed change to a remembered definition, run [the ontology memory example](examples/agent_memory/ontology_demo.py).

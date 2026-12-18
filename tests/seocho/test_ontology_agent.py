@@ -23,6 +23,7 @@ GRANT = Access(
     frozenset({"charter", "directory", "board", "ao"}),
     write=True,
     propose=True,
+    notes=True,
 )
 ROUTES = (Binding("CEO_OF", "target", ("Who leads {entity}?", "{entity} 대표는?")),)
 Q = "Who leads Acme?"

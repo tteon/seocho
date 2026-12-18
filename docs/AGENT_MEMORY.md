@@ -47,8 +47,8 @@ and [memory sharing](MEMORY_SHARING.md).
 
 ## Design proposal for a memory agent
 
-The following milestones are proposals under [ADR-0241](decisions/ADR-0241-agent-memory-evidence.md). They require separate implementation
-and review. Keep the SDK small and put the policy decisions at the boundaries
+The milestones below motivated [ADR-0241](decisions/ADR-0241-agent-memory-evidence.md).
+For the opt-in implementation and its limits see [Using the client](#using-the-client). Keep the SDK small and put the policy decisions at the boundaries
 that already own them.
 
 ### 1. Bind answers to evidence before sharing them
@@ -147,7 +147,7 @@ A trusted host constructs scopes and resolves current grants on every call.
 Use `PostgresJournal` for durable state and `DozerGraph` for a replayable
 projection. Schedule `sync(workspace_id)` after writes. The in-memory versions
 are for tests. A lagging graph can return `stale`. Hand off the receipt ID for
-a fresh check. Session notes stay process-local. Archive hides historical
+a fresh check. The default note store is process-local. Archive hides historical
 facts from recall, leaving the journal subject to your retention controls.
 Mount `runtime.ontology_agent_api.build_ontology_agent_router` only behind
 the principal middleware and a server-side scope resolver.
@@ -160,15 +160,100 @@ identity, workspace isolation and the accuracy of its sources.
 
 ### Corrections and retries
 
-Without a supplied §valid_from§, a fact starts at the first accepted write.
+Without a supplied `valid_from`, a fact starts at the first accepted write.
 Use the same request ID and the same inputs on retries. An identical replay
 returns the first revision, including after a vocabulary update. It does not
 revive an archived fact. Corrections name the revisions they replace. A
 reviewer can revalidate a live, unsuperseded revision under a changed
 definition. Revalidation preserves the prior upper bound (exclusive).
-A metric with no matching entity returns §unsupported§, including for counts.
+A metric with no matching entity returns `unsupported`, including for counts.
 
 Increase the major version when changing the meaning fingerprint. Changes
 to aliases or routing alone require at least a minor increase. A cosmetic
 change such as reordering aliases permits a patch release. The comparison
 uses the numeric core of the version. These checks apply at approval.
+
+### Using the client
+
+From a source checkout, a trusted application can inject a local agent.
+Here the host determines the caller and reviewer. Keep the object that
+assigns grants out of untrusted code.
+
+```python
+from examples.agent_memory.ontology_demo import ADMIN, ALICE, JAN, Q, ROUTES, access, vocabulary
+from seocho import Seocho
+from seocho.memory.agent import (
+    EvidenceQuery, FactInput, InMemoryGraph, InMemoryJournal, OntologyAgent,
+)
+
+agent = OntologyAgent(InMemoryJournal(), InMemoryGraph(), access)
+candidate = agent.ontology.propose(
+    ALICE, vocabulary(), ROUTES, source="charter", span="section 1", valid_from=JAN
+)
+agent.ontology.approve(ADMIN, candidate)
+client = Seocho(ontology_agent=agent, workspace_id="alpha", user_id="alice",
+                agent_id="analyst", session_id="one")
+fact = FactInput("CEO_OF", "target", "Acme", "directory", "row 1", "first", JAN)
+written = client.add("Alex", fact=fact)
+agent.sync("alpha")
+answer = client.ask_response(Q, evidence=EvidenceQuery())
+assert answer.response == "Alex"
+receipt_id = answer.answer_envelope["evidence_bundle"]["answer_id"]
+assert client.ask(Q, evidence=EvidenceQuery(reference=receipt_id)) == "Alex"
+```
+
+The request ID deduplicates retries within a workspace, subject, agent and
+session. Save the returned sequence to reconstruct what was known then.
+A receipt ID may travel to another authorized reader. It grants no permission.
+The reader must ask the same scoped question with the reference and satisfy
+current access, vocabulary and evidence checks, even on a historical read.
+For a correction use a new request ID and explicitly list replaced revisions.
+
+### Isolated service
+
+Run `python -m examples.agent_memory.live` on Linux from a source checkout
+with the dev and postgres extras installed and Docker images
+`postgres:16` and `graphstack/dozerdb:5.26.3.0` already available locally.
+It creates disposable services on random loopback ports, checks a restart,
+moves a note, reissues and corrects a claim, revokes access, tests expiry
+and removes its two containers. Empty graph warnings can occur before
+the first successful projection. Keep Python assertions enabled.
+
+To run a dedicated host, set `SEOCHO_POSTGRES_DSN` for a dedicated database,
+`DOZERDB_URI`, `DOZERDB_USER` and `DOZERDB_PASSWORD` for an isolated default
+graph, `SEOCHO_AUTH_MODE=token`, a private high-entropy `SEOCHO_AUTH_SECRET`
+and `SEOCHO_ONTOLOGY_GRANTS` pointing to a host-owned JSON file. Start one
+worker with `uvicorn runtime.ontology_agent_server:create_app --factory --host 127.0.0.1`.
+The host installs the agent tables in `seocho_ontology_agent` and polls up
+to 100 events per configured workspace per pass. Failed updates stay pending.
+Keep a grant for each workspace until queued archives have drained.
+
+A minimal reader grant looks like this.
+
+```json
+[{"workspace_id":"alpha","subject":"reader","agent_id":"audit","session_id":"one",
+  "version":"policy-1","sources":["charter","directory"]}]
+```
+
+Issue a short-lived bearer with `runtime.identity.issue_token` on the trusted
+server using the four matching identity fields and a role with
+`manage_memories`. Pass a `requests.Session` with its Authorization header to
+`Seocho.remote(url, workspace_id="alpha", session=session)`. The host checks
+signed claims against the file. Replace that file atomically. An unreadable
+file, malformed row or duplicate identity blocks access. Grant `write`,
+`propose`, `review` and `notes` only as needed. Use distinct subjects for
+authors and reviewers. Rotate the policy version on access changes and never
+reuse retired session IDs or versions.
+
+With `notes`, use POST `/api/ontology-agent/note` with a `value`, or send
+an empty string to clear. Read with GET `/api/ontology-agent/context`.
+To move the note, add `"resume_from":["one"]` to the receiving session
+and POST `{"previous_session":"one"}` to `/api/ontology-agent/resume` as
+the recipient. Both grants must allow notes with the same workspace,
+subject, agent, policy version and source set. The target must be empty.
+Remove the transfer permission after use. Neither reading nor moving
+extends the default 30-minute lifetime. The host retains up to 1,024 notes
+per workspace in a separate PostgreSQL table and periodically purges expired
+rows. The in-process default holds 1,024 notes in total. A note can fill
+`@focus` in a registered question. A separate approved fact or metric
+must still support the answer. Keep backups and logs under host control.

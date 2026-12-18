@@ -4,6 +4,7 @@ from __future__ import annotations
 from collections import OrderedDict
 from dataclasses import dataclass
 from threading import RLock
+from typing import Protocol
 from time import monotonic
 from .types import Scope, text
 
@@ -12,6 +13,12 @@ from .types import Scope, text
 class Context:
     policy_version: str
     note: str
+
+
+class Notes(Protocol):
+    def put(self, scope: Scope, version: str, value: str) -> None: ...
+    def get(self, scope: Scope, version: str) -> Context: ...
+    def move(self, source: Scope, target: Scope, version: str) -> bool: ...
 
 
 class WorkingMemory:
@@ -24,6 +31,8 @@ class WorkingMemory:
         self._lock = RLock()
 
     def put(self, scope: Scope, version: str, value: str) -> None:
+        if not isinstance(value, str):
+            raise ValueError("Expected a note")
         with self._lock:
             if value:
                 text(value, 2048)
@@ -40,3 +49,10 @@ class WorkingMemory:
                 self._notes.pop((scope, version), None)
                 note = ""
             return Context(version, note)
+
+    def move(self, source: Scope, target: Scope, version: str) -> bool:
+        with self._lock:
+            if not self.get(source, version).note or self.get(target, version).note:
+                return False
+            self._notes[target, version] = self._notes.pop((source, version))
+            return True

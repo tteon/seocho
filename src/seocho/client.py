@@ -141,6 +141,7 @@ from .runtime_contract import (
     serialize_entity_overrides,
 )
 if TYPE_CHECKING:
+    from .memory.agent import EvidenceQuery, FactInput, OntologyAgent
     from .client_async import AsyncSeocho as AsyncSeocho
     from .session import Session
     from .runtime_bundle import RuntimeBundle
@@ -214,6 +215,7 @@ class Seocho:
     def __init__(
         self,
         *,
+        ontology_agent: Optional[OntologyAgent] = None,
         # --- Local engine mode ---
         ontology: Optional[Any] = None,  # seocho.ontology.Ontology
         graph_store: Optional[Any] = None,  # seocho.graph_store.GraphStore
@@ -273,6 +275,15 @@ class Seocho:
             timeout: HTTP request timeout in seconds.
             session: Optional ``requests.Session`` for connection pooling.
         """
+        self._ontology_agent = ontology_agent
+        if ontology_agent is not None:
+            from .memory.agent import Scope
+
+            if base_url or not all((workspace_id, user_id, agent_id, session_id)):
+                raise ValueError(
+                    "A local ontology agent needs an explicit workspace, user, agent and session"
+                )
+            self._ontology_scope = Scope(workspace_id, user_id, agent_id, session_id)
         self.workspace_id = workspace_id or _env_str("SEOCHO_WORKSPACE_ID", "default")
         self.user_id = user_id or os.getenv("SEOCHO_USER_ID")
         self.agent_id = agent_id or os.getenv("SEOCHO_AGENT_ID")
@@ -963,6 +974,7 @@ class Seocho:
         self,
         content: str,
         *,
+        fact: Optional[FactInput] = None,
         metadata: Optional[Dict[str, Any]] = None,
         strict_validation: bool = False,
         prompt_context: Optional[Dict[str, Any] | SemanticPromptContext] = None,
@@ -983,6 +995,34 @@ class Seocho:
 
         In HTTP mode: sends to the SEOCHO server.
         """
+        if fact is not None:
+            if (
+                any(
+                    x is not None
+                    for x in (
+                        user_id,
+                        agent_id,
+                        session_id,
+                        database,
+                        metadata,
+                        prompt_context,
+                        approved_artifacts,
+                        approved_artifact_id,
+                    )
+                )
+                or category != "memory"
+                or source_type != "text"
+                or strict_validation
+                or semantic_artifact_policy != "auto"
+            ):
+                raise ValueError(
+                    "Do not mix fact inputs with indexing or scope overrides"
+                )
+            from .client_evidence import add_fact
+
+            return add_fact(self, content, fact)
+        if self._ontology_agent is not None and not self._local_mode:
+            raise ValueError("Specify fact=FactInput(...) for a memory-only agent")
         if self._local_mode:
             db = database or self.default_database
             add_kwargs = self._resolve_indexing_design_add_kwargs(
@@ -1169,6 +1209,7 @@ class Seocho:
         self,
         message: str,
         *,
+        evidence: Optional[EvidenceQuery] = None,
         limit: int = 5,
         user_id: Optional[str] = None,
         agent_id: Optional[str] = None,
@@ -1192,6 +1233,7 @@ class Seocho:
         """
         return self.ask_response(
             message,
+            evidence=evidence,
             limit=limit,
             user_id=user_id,
             agent_id=agent_id,
@@ -1210,6 +1252,7 @@ class Seocho:
         self,
         message: str,
         *,
+        evidence: Optional[EvidenceQuery] = None,
         limit: int = 5,
         user_id: Optional[str] = None,
         agent_id: Optional[str] = None,
@@ -1224,6 +1267,34 @@ class Seocho:
         engine: str = "deterministic",
     ) -> AskResponse:
         """Return the primary query answer plus runtime metadata."""
+        if evidence is not None:
+            if (
+                any(
+                    x is not None
+                    for x in (
+                        user_id,
+                        agent_id,
+                        session_id,
+                        database,
+                        graph_ids,
+                        databases,
+                        query_mode,
+                    )
+                )
+                or engine != "deterministic"
+                or limit != 5
+                or reasoning_mode
+                or repair_budget
+                or cot_mode
+            ):
+                raise ValueError(
+                    "Do not mix evidence queries with routing or scope overrides"
+                )
+            from .client_evidence import ask_evidence
+
+            return ask_evidence(self, message, evidence)
+        if self._ontology_agent is not None and not self._local_mode:
+            raise ValueError("Specify evidence=EvidenceQuery() for a memory-only agent")
         normalized_query_mode = _resolve_semantic_query_mode(
             query_mode=query_mode,
             cot_mode=bool(cot_mode),
@@ -2845,7 +2916,6 @@ class Seocho:
         return self._os().execute_query(self._os_session_for(session),
                                         cypher, params_json)
 
-
     def close(self) -> None:
         """Release resources held by the client.
 
@@ -3068,6 +3138,8 @@ class Seocho:
         json_body: Optional[Dict[str, Any]] = None,
         params: Optional[Dict[str, Any]] = None,
     ) -> Dict[str, Any]:
+        if self._ontology_agent is not None:
+            raise RuntimeError("A local ontology agent cannot use remote operations")
         return self._remote.request_json(
             method,
             path,

@@ -8,7 +8,8 @@ from typing import Any, Iterator
 from ..contracts import AnswerReceipt, MemoryRevision
 from ..postgres_repository import PostgreSQLMemoryRepository
 from ..postgres_schema import postgres_memory_schema_statements
-from .types import now, stamp
+from .types import Scope, digest, now, stamp, text
+from .working import Context
 
 
 class PostgresJournal:
@@ -136,3 +137,89 @@ class PostgresJournal:
                 (ws, reference, pin, json.dumps(refs)),
             ).fetchone()
         )
+
+
+class PostgresWorkingMemory:
+    """Private expiring notes, serialized by the same per-workspace lock."""
+
+    def __init__(
+        self, journal: PostgresJournal, ttl_seconds: int = 1800, capacity: int = 1024
+    ) -> None:
+        if ttl_seconds < 1 or capacity < 1:
+            raise ValueError("Positive lifetime and capacity required")
+        self.journal = journal
+        self.ttl = ttl_seconds
+        self.capacity = capacity
+
+    def install(self) -> None:
+        with self.journal.atomic("install-notes"):
+            self.journal.conn.execute("""
+                CREATE TABLE IF NOT EXISTS working_notes (
+                  workspace_id text NOT NULL, owner_key text NOT NULL,
+                  note text NOT NULL, expires_at timestamptz NOT NULL,
+                  PRIMARY KEY (workspace_id, owner_key)
+                )""")
+
+    def purge(self) -> None:
+        with self.journal.atomic("purge-notes"):
+            self.journal.conn.execute(
+                "DELETE FROM working_notes WHERE expires_at <= now()"
+            )
+
+    @staticmethod
+    def _key(scope: Scope, version: str) -> str:
+        return digest(scope.subject, scope.agent_id, scope.session_id, version)
+
+    def put(self, scope: Scope, version: str, value: str) -> None:
+        if value != "":
+            text(value, 2048)
+        ws = scope.workspace_id
+        with self.journal.atomic(ws):
+            db = self.journal.conn
+            key = self._key(scope, version)
+            db.execute(
+                "DELETE FROM working_notes WHERE workspace_id=%s AND owner_key=%s",
+                (ws, key),
+            )
+            if value:
+                db.execute(
+                    """INSERT INTO working_notes VALUES
+                    (%s,%s,%s,clock_timestamp()+%s*interval '1 second')""",
+                    (ws, key, value, self.ttl),
+                )
+                db.execute(
+                    """DELETE FROM working_notes WHERE workspace_id=%s AND owner_key IN (
+                    SELECT owner_key FROM working_notes WHERE workspace_id=%s
+                    ORDER BY expires_at DESC,owner_key OFFSET %s)""",
+                    (ws, ws, self.capacity),
+                )
+
+    def get(self, scope: Scope, version: str) -> Context:
+        ws = scope.workspace_id
+        with self.journal.atomic(ws):
+            row = self.journal.conn.execute(
+                """SELECT note FROM working_notes
+                WHERE workspace_id=%s AND owner_key=%s AND expires_at>clock_timestamp()""",
+                (ws, self._key(scope, version)),
+            ).fetchone()
+            return Context(version, row[0] if row else "")
+
+    def move(self, source: Scope, target: Scope, version: str) -> bool:
+        ws = source.workspace_id
+        with self.journal.atomic(ws):
+            if self.get(target, version).note:
+                return False
+            db = self.journal.conn
+            dest = self._key(target, version)
+            db.execute(
+                "DELETE FROM working_notes WHERE workspace_id=%s AND owner_key=%s",
+                (ws, dest),
+            )
+            return (
+                db.execute(
+                    """UPDATE working_notes SET owner_key=%s
+                WHERE workspace_id=%s AND owner_key=%s AND expires_at>clock_timestamp()""",
+                    (dest, ws, self._key(source, version)),
+                ).rowcount
+                == 1
+            )

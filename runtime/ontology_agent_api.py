@@ -3,8 +3,8 @@
 from dataclasses import asdict
 from datetime import datetime
 from typing import Any, Callable
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, ConfigDict, StrictInt
 from seocho.memory.agent import Binding, OntologyAgent, Scope, decode
 from seocho.runtime_contract import RuntimePath
 from .identity import Principal, get_principal
@@ -17,9 +17,13 @@ class Body(BaseModel):
 
 class Question(Body):
     question: str
-    known_at: int | None = None
+    known_at: StrictInt | None = None
     valid_at: datetime | None = None
     reference: str | None = None
+
+
+class Resume(Body):
+    previous_session: str
 
 
 class Note(Body):
@@ -42,11 +46,11 @@ class Claim(Slot):
 class Fact(Claim):
     value: str
     valid_until: datetime | None = None
-    replaces: tuple[int, ...] = ()
+    replaces: tuple[StrictInt, ...] = ()
 
 
 class Review(Claim):
-    revision: int
+    revision: StrictInt
 
 
 class Change(Body):
@@ -76,7 +80,13 @@ class Candidate(Body):
 def build_ontology_agent_router(
     agent: OntologyAgent, resolve_scope: Callable[[Principal], Scope]
 ) -> APIRouter:
-    router = APIRouter(prefix=RuntimePath.ONTOLOGY_AGENT)
+    def verify_workspace(workspace_id: str | None = None) -> None:
+        if workspace_id is not None and workspace_id != get_principal().workspace_id:
+            raise HTTPException(403, "Access denied")
+
+    router = APIRouter(
+        prefix=RuntimePath.ONTOLOGY_AGENT, dependencies=[Depends(verify_workspace)]
+    )
     memory = agent.ontology
 
     def run(fn: Callable[[Scope], Any]) -> Any:
@@ -98,57 +108,67 @@ def build_ontology_agent_router(
             return fn(scope)
         except PermissionError:
             raise HTTPException(403, "Access denied") from None
-        except (ValueError, TypeError, AttributeError, KeyError):
+        except ValueError:
             raise HTTPException(400, "Invalid memory request") from None
 
     @router.post("/ask")
-    def ask(body: Question):
+    def ask(body: Question) -> Any:
         return run(lambda s: agent.ask(s, **body.model_dump()))
 
     @router.post("/note")
-    def note(body: Note):
+    def note(body: Note) -> Any:
         return run(lambda s: agent.note(s, body.value))
 
+    @router.post("/resume")
+    def resume(body: Resume) -> dict[str, bool]:
+        return run(lambda s: {"moved": agent.resume(s, body.previous_session)})
+
     @router.get("/context")
-    def context():
+    def context() -> Any:
         return run(agent.context)
 
     @router.post("/remember")
-    def remember(body: Fact):
+    def remember(body: Fact) -> Any:
         return run(lambda s: agent.remember(s, **body.model_dump()))
 
     @router.post("/archive")
-    def archive(body: Slot):
+    def archive(body: Slot) -> Any:
         return run(lambda s: agent.archive(s, **body.model_dump()))
 
     @router.post("/revalidate")
-    def revalidate(body: Review):
+    def revalidate(body: Review) -> Any:
         return run(lambda s: agent.revalidate(s, **body.model_dump()))
 
     @router.post("/propose")
-    def propose(body: Proposal):
+    def propose(body: Proposal) -> Any:
+        def parse_schema() -> Any:
+            try:
+                return decode(body.ontology)
+            except (TypeError, AttributeError, KeyError):
+                raise ValueError("Invalid ontology") from None
+
         return run(
             lambda s: memory.propose(
                 s,
-                decode(body.ontology),
+                parse_schema(),
                 tuple(body.routes),
                 **body.model_dump(exclude={"ontology", "routes"}),
             )
         )
 
     @router.post("/teach")
-    def teach(body: Edit):
+    def teach(body: Edit) -> Any:
         return run(lambda s: memory.teach(s, **body.model_dump()))
 
     @router.post("/approve")
-    def approve(body: Candidate):
+    def approve(body: Candidate) -> Any:
         return run(lambda s: memory.approve(s, body.candidate).identity)
 
     @router.post("/inspect")
-    def inspect(body: Candidate):
+    def inspect(body: Candidate) -> Any:
         from seocho.memory.agent import encode
 
-        def show(scope: Scope):
+        def show(scope: Scope) -> Any:
             v = memory.inspect(scope, body.candidate)
             return dict(
                 schema=encode(v.schema),
@@ -166,8 +186,8 @@ def build_ontology_agent_router(
         valid_at: datetime | None = None,
         known_at: int | None = None,
         history: bool = False,
-    ):
-        def lookup(scope: Scope):
+    ) -> list[dict[str, Any]]:
+        def lookup(scope: Scope) -> Any:
             items = (
                 memory.timeline(scope, term)
                 if history

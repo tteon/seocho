@@ -74,9 +74,14 @@ class Access:
     write: bool = False
     propose: bool = False
     review: bool = False
+    notes: bool = False
+    resume_from: frozenset[str] = frozenset()
 
     def __post_init__(self) -> None:
         text(self.version)
+        object.__setattr__(
+            self, "resume_from", frozenset(text(s) for s in self.resume_from)
+        )
         object.__setattr__(self, "sources", frozenset(text(s) for s in self.sources))
 
     def require(self, *sources: str) -> None:
@@ -125,3 +130,27 @@ class MetricPlugin(Protocol):
     def source(self, request: MetricRequest) -> str: ...
     def evaluate(self, request: MetricRequest) -> MetricResult | None: ...
     def current(self, request: MetricRequest, result: MetricResult) -> bool: ...
+
+
+@dataclass(frozen=True)
+class FactInput:
+    """The content of Seocho.add is the value of this directed assertion."""
+
+    relation: str
+    anchor: str
+    entity: str
+    source: str
+    span: str
+    request_id: str
+    valid_from: datetime
+    valid_until: datetime | None = None
+    replaces: tuple[int, ...] = ()
+
+
+@dataclass(frozen=True)
+class EvidenceQuery:
+    """Select the reviewed memory route, optionally checking a previous answer."""
+
+    valid_at: datetime | None = None
+    known_at: int | None = None
+    reference: str | None = None

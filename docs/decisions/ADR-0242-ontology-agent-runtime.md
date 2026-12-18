@@ -47,3 +47,14 @@ Pin routing rules, directed roles, endpoint concepts and property constraints.
 A changed definition requires explicit fact revalidation. Display synonyms
 may evolve without forcing a graph rewrite. Keep pending proposals out of
 retrieval. Never import arbitrary generated code as a rule.
+
+## Hosting and transfer
+
+Opt in through the synchronous facade with explicit fact and evidence
+arguments. The separate service host authenticates signed workspace,
+subject, agent and session claims against an operator grant list.
+Recheck shareable receipts against the recipient's present permissions.
+Private work has a separate grant and expiring store. A session transfer
+moves an unexpired note between equally scoped sessions by explicit grant.
+It leaves the shared journal and outbox untouched. The isolated test
+and configuration are in [Agent memory](../AGENT_MEMORY.md#isolated-service).

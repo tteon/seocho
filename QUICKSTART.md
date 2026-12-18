@@ -7,6 +7,11 @@ with `uv run --locked --python 3.12 python examples/agent_memory/receipt.py`.
 It shows how an application can withhold an answer until a correction reaches
 the graph. The example uses fixed input and requires no service.
 
+For a reviewed definition and a correction, run
+`uv run --locked --python 3.12 python -m examples.agent_memory.ontology_demo`.
+The [client example](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md#using-the-client) uses the same
+schema with `add(fact=...)` and `ask(evidence=...)`.
+
 ## 1. Install
 
 ```bash

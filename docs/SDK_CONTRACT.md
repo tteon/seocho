@@ -28,6 +28,22 @@ Treat source deletion as a separate, destructive operation. Keep scope and
 freshness checks with the application that releases an answer. See
 [agent memory and evidence](AGENT_MEMORY.md).
 
+### Reviewed facts
+
+The synchronous facade accepts `FactInput` and `EvidenceQuery` from
+`seocho.memory.agent`. These explicit calls require a trusted injected
+`ontology_agent` with four scope IDs or a remote service with the ontology
+router and authenticated session. They reject mixed indexing, routing and
+identity overrides. An injected memory-only client rejects plain writes
+and questions. Existing graph and chat clients retain their default routes.
+
+`add(value, fact=...)` returns a committed `Memory` with a slot ID,
+revision and journal sequence. A slot is meaningful only within this agent
+workspace. Use the agent's archive operation for these slots.
+`ask(question, evidence=...)` returns an empty string when support fails.
+`ask_response` preserves the status and any receipt in `answer_envelope`.
+HTTP and storage errors propagate. See [the example](AGENT_MEMORY.md#using-the-client).
+
 ## 1. Status legend
 
 | Mark | Meaning |

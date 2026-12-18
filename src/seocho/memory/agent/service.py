@@ -1,7 +1,7 @@
 """Scope-bound memory operations. The journal is authoritative."""
 
 from __future__ import annotations
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from uuid import uuid4
 from ..contracts import AnswerReceipt, MemoryRevision, MemoryUsageReceipt
@@ -23,7 +23,7 @@ from .types import (
     text,
 )
 from .vocabulary import OntologyMemory, Vocabulary
-from .working import Context, WorkingMemory
+from .working import Context, Notes, WorkingMemory
 
 
 def slot(relation: str, anchor: str, entity: str) -> str:
@@ -54,19 +54,45 @@ class OntologyAgent:
         graph: Graph,
         access: Policy,
         metrics: MetricPlugin | None = None,
+        *,
+        working: Notes | None = None,
     ) -> None:
         self.journal = journal
         self.graph = graph
         self.access = access
         self.metrics = metrics
         self.ontology = OntologyMemory(journal, lambda scope: self.access(scope))
-        self._work = WorkingMemory()
+        self._work = working if working is not None else WorkingMemory()
+
+    def _private(self, scope: Scope) -> Access:
+        grant = self.access(scope)
+        if not grant.notes:
+            raise PermissionError("Private work unavailable")
+        return grant
+
+    @staticmethod
+    def _note_partition(grant: Access) -> str:
+        # A source change must isolate earlier notes even if a version is reused.
+        return digest(grant.version, sorted(grant.sources))
+
+    def resume(self, scope: Scope, previous_session: str) -> bool:
+        """Move one private note to an empty session, preserving its expiry."""
+        prior = replace(scope, session_id=text(previous_session))
+        grant = self._private(scope)
+        if previous_session not in grant.resume_from or prior == scope:
+            raise PermissionError("Session unavailable")
+        old = self._private(prior)
+        if (old.version, old.sources) != (grant.version, grant.sources):
+            raise PermissionError("Session unavailable")
+        return self._work.move(prior, scope, self._note_partition(grant))
 
     def note(self, scope: Scope, value: str) -> None:
-        self._work.put(scope, self.access(scope).version, value)
+        self._work.put(scope, self._note_partition(self._private(scope)), value)
 
     def context(self, scope: Scope) -> Context:
-        return self._work.get(scope, self.access(scope).version)
+        grant = self._private(scope)
+        saved = self._work.get(scope, self._note_partition(grant))
+        return Context(grant.version, saved.note)
 
     def _facts(self, ws: str, key: str) -> dict[int, MemoryRevision]:
         facts = {}
@@ -102,7 +128,9 @@ class OntologyAgent:
             if any(type(r) is not int for r in replaces):
                 raise PermissionError("Replacement unavailable")
             replacements = sorted(set(replaces))
-            request = "write:" + digest(scope.subject, text(request_id))
+            request = "write:" + digest(
+                scope.subject, scope.agent_id, scope.session_id, text(request_id)
+            )
             # Preserve the original clock and ontology pin for an identical retry.
             intent = digest(
                 key,
@@ -204,7 +232,9 @@ class OntologyAgent:
                 or not effective(prior.payload, at)
             ):
                 raise PermissionError("Review unavailable")
-            request = "write:" + digest(scope.subject, text(request_id))
+            request = "write:" + digest(
+                scope.subject, scope.agent_id, scope.session_id, text(request_id)
+            )
             end = prior.payload["end"]
             if not self.journal.lookup(ws, request) and any(
                 revision in item.payload["replaces"]
@@ -241,7 +271,10 @@ class OntologyAgent:
                 ws,
                 key,
                 dict(kind="archive", author=scope.subject, source="archive"),
-                "archive:" + digest(scope.subject, text(request_id)),
+                "archive:"
+                + digest(
+                    scope.subject, scope.agent_id, scope.session_id, text(request_id)
+                ),
             )
             return Write(e.revision, e.sequence)
 

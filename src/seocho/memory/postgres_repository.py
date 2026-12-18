@@ -8,7 +8,7 @@ import time
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Any, Callable, Iterator, Mapping, Protocol
+from typing import Any, Callable, ContextManager, Iterator, Mapping, Protocol
 
 from .contracts import MemoryRevision
 from .models import CausalToken
@@ -58,7 +58,7 @@ class PostgreSQLMemoryRepository:
 
     def __init__(
         self,
-        connection_factory: Callable[[], Connection],
+        connection_factory: Callable[[], ContextManager[Connection]],
         *,
         phase_observer: CommitPhaseObserver | None = None,
         close_callback: Callable[[], None] | None = None,

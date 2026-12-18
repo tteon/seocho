@@ -42,6 +42,7 @@ export default defineConfig({
                     label: 'Build', items: [
                         { label: 'Python SDK Guide', link: '/docs/python_sdk/' },
                         { label: 'Run Specs', link: '/docs/run_specs/' },
+                        { label: 'Agent Memory and Evidence', link: '/docs/agent_memory/' },
                         { label: 'Query Architecture', link: '/docs/query_architecture/' },
                         { label: 'Files and Artifacts', link: '/docs/files_and_artifacts/' },
                         { label: 'Tutorial', link: '/docs/tutorial/' },

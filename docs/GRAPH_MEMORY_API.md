@@ -1,15 +1,8 @@
-# Graph Memory API Draft
+# Graph memory API design draft
 
-Date: 2026-03-12
-Status: Draft
-
-This document defines the target public interface for SEOCHO if the product direction is inspired by mem0's graph memory experience only.
-
-Important scope boundary:
-
-- SEOCHO is not trying to clone all of mem0
-- SEOCHO is borrowing the graph memory interaction model
-- graph-backed retrieval, provenance, rules, and governance remain differentiators
+This design records proposed payloads. For shipped methods and their
+behavior, see [SDK contract](SDK_CONTRACT.md) and
+[agent memory and evidence](AGENT_MEMORY.md).
 
 ## 1. Goals
 
@@ -254,13 +247,9 @@ Response:
 
 `DELETE /api/memories/{memory_id}`
 
-Open product question:
-
-- hard delete
-- soft delete
-- archive
-
-For MVP, a soft-delete or archive model is safer.
+The HTTP SDK uses this operation to archive a memory. Local
+`delete_source` removes indexed source data separately. Retention and
+propagation of archive state across derived indexes need independent tests.
 
 ### 5.6 Chat From Memory
 

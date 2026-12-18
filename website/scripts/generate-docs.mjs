@@ -113,6 +113,16 @@ const fileMappings = [
       '> *Source mirrored from `seocho/docs/RUN_SPECS.md`*\n\n',
   },
   {
+    src: 'docs/AGENT_MEMORY.md',
+    dest: 'agent_memory.md',
+    frontmatter:
+      '---\n' +
+      'title: Agent Memory and Evidence\n' +
+      'description: Follow a corrected fact through a graph update and inspect the evidence an agent can use.\n' +
+      '---\n\n' +
+      '> *Source mirrored from `seocho/docs/AGENT_MEMORY.md`*\n\n',
+  },
+  {
     src: 'docs/ARCHITECTURE.md',
     dest: 'architecture.md',
     frontmatter:
@@ -276,6 +286,12 @@ const routeReplacements = new Map([
   ['(FILES_AND_ARTIFACTS.md)', '(/docs/files_and_artifacts/)'],
   ['(ARCHITECTURE.md)', '(/docs/architecture/)'],
   ['(RUNTIME_ARCHITECTURE.md)', '(/docs/runtime_architecture/)'],
+  ['(decisions/ADR-0241-agent-memory-evidence.md)', `(${SOURCE_BLOB_BASE}docs/decisions/ADR-0241-agent-memory-evidence.md)`],
+  [`(${SOURCE_BLOB_BASE}docs/AGENT_MEMORY.md)`, '(/docs/agent_memory/)'],
+  [`(${SOURCE_BLOB_BASE}docs/QUERY_ARCHITECTURE.md#text2cypher-in-the-local-sdk)`, '(/docs/query_architecture/#text2cypher-in-the-local-sdk)'],
+  ['(SDK_CONTRACT.md)', `(${SOURCE_BLOB_BASE}docs/SDK_CONTRACT.md)`],
+  ['(MEMORY_SHARING.md)', `(${SOURCE_BLOB_BASE}docs/MEMORY_SHARING.md)`],
+  ['(EXPERIMENT_PLATFORM.md)', `(${SOURCE_BLOB_BASE}docs/EXPERIMENT_PLATFORM.md)`],
   ['(QUERY_ARCHITECTURE.md)', '(/docs/query_architecture/)'],
   ['(MAINTAINER_ARCHITECTURE_NOTES.md)', '(/docs/maintainer_architecture_notes/)'],
   ['(WORKFLOW.md)', '(/docs/workflow/)'],
@@ -314,6 +330,7 @@ const routeReplacements = new Map([
   ['src="../website/public/images/docs-reader-map.svg"', 'src="/images/docs-reader-map.svg"'],
   ['(../website/public/images/docs-evidence-loop.svg)', '(/images/docs-evidence-loop.svg)'],
   ['src="../website/public/images/docs-evidence-loop.svg"', 'src="/images/docs-evidence-loop.svg"'],
+  ['(../examples/agent_memory/receipt.py)', `(${SOURCE_BLOB_BASE}examples/agent_memory/receipt.py)`],
   ['(../examples/agent_designs/)', `(${SOURCE_TREE_BASE}examples/agent_designs)`],
   ['(../examples/indexing_designs/)', `(${SOURCE_TREE_BASE}examples/indexing_designs)`],
   ['(../examples/agent_designs/planning_multi_agent_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/planning_multi_agent_finance.yaml)`],

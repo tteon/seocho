@@ -17,6 +17,75 @@ The query plane owns four decisions:
 
 The query layer should produce evidence, not just a fluent answer.
 
+## Text2Cypher in the local SDK
+
+`Seocho.local(...).ask()` defaults to `engine="deterministic"`. The
+planner uses a model to extract intent and a Cypher builder to assemble a
+query. The name describes the builder. Model calls can still occur.
+
+Choose `engine="structured"` for the local schema-guided generator. In
+the [Quickstart](../QUICKSTART.md) SDK example, run this inside the
+`try` block after adding the note.
+
+```python
+result = client.ask_response(
+    "Who is the CEO of Acme Corp?", database="neo4j", engine="structured"
+)
+metadata = client.last_query_metadata
+trace = metadata.get("structured") or {}
+print(result.response)
+print(metadata.get("answer_source"), trace.get("schema_source"))
+print(trace.get("repair_attempts"), trace.get("row_count"))
+print(metadata.get("cypher"))
+```
+
+Use a dedicated client for this sequential diagnostic. The last query
+can change between requests on a shared client. Review generated query
+text locally before including it in any log. The HTTP client has separate
+chat and semantic routes. It does not forward this local engine selector.
+If `SEOCHO_SEMANTIC_LAYER` is enabled, its exact-answer or clarification
+route can finish before the local engine runs.
+
+A possible read for the sample relationship is shown below. The binding
+for `$company` is `Acme Corp`. The runtime supplies the workspace and row cap.
+
+```cypher
+MATCH (p:Person {_workspace_id: $workspace_id})-[:CEO_OF]->
+      (c:Company {_workspace_id: $workspace_id, name: $company})
+RETURN p.name AS ceo
+LIMIT $limit
+```
+
+1. `StructuredQueryOrchestrator` uses a pinned schema and policy when a
+   matching snapshot is available. Otherwise it reads graph labels and
+   relationship types and derives policy from the active ontology.
+2. `generate_grounded_cypher` requests a read query and value parameters.
+   The runtime controls `workspace_id` and `limit`. Name resolution
+   applies to recognized entity-name bindings. Business filters such as
+   currencies and statuses retain their values.
+3. `validate_text2cypher_fallback` checks the generated query against its
+   policy. The local structured engine allows one retry with violation
+   feedback by default. Its budget is separate from the public
+   `repair_budget` argument for the default pipeline. This retry handles a
+   validation rejection, not arbitrary database exceptions.
+4. The governed store checks workspace binding before execution. A valid
+   query can still select the wrong relationship or direction. Check the
+   evidence against the source.
+
+Branch on `answer_source` instead of parsing the English text. For example,
+a zero count is a result row. An empty read alone cannot establish that a
+relationship does not exist.
+
+| Local `answer_source` | What occurred | Next check |
+|---|---|---|
+| `structured_guardrail_rejected` | Validation exhausted its retries. No generated read or answer synthesis ran. | Inspect the declared identifiers and scope. |
+| `structured_no_evidence` | The read returned no rows. Synthesis was skipped. | Check the source, filters and direction. |
+| `structured` | The read returned rows, possibly an aggregate of zero. | Verify the result and its support before reuse. |
+
+See [engine selection](https://github.com/tteon/seocho/blob/main/docs/decisions/ADR-0205-structured-engine-axis.md),
+[grounded generation](https://github.com/tteon/seocho/blob/main/docs/decisions/ADR-0208-grounded-text2cypher.md) and
+[repair](https://github.com/tteon/seocho/blob/main/docs/decisions/ADR-0209-text2cypher-repair-loop.md).
+
 ## End-To-End Data Flow
 
 ```text

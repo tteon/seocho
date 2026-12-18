@@ -9,6 +9,7 @@ tracked repository until they are promoted into one of the current paths below.
 
 | Path | Use it for |
 |------|------------|
+| [`agent_memory/receipt.py`](agent_memory/receipt.py) | Follow an officer correction through a stale graph and inspect its source. Runs offline. |
 | [`run/`](run/) | Config-driven `seocho run` and `seocho sweep` examples. Start here for a CLI-first end-to-end flow. |
 | [`connectors/`](connectors/) | Starting point for external-source materialization, custom connector records, and recommended next connectors. |
 | [`datahub/`](datahub/) | Round-trip a SEOCHO ontology through a DataHub Business Glossary for non-developer review, then absorb the approved edits. Runs offline; live emit needs Docker. |

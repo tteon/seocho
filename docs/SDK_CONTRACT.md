@@ -11,6 +11,23 @@ This file pairs with `tests/seocho/test_user_facing_edge_cases.py`. Every
 the fix lands. When a fix lands, the matching test must be updated to assert
 the desired behavior.
 
+## Memory operations by client
+
+Local and HTTP clients both expose `add()` and `ask_response()`. Use
+[query routing](QUERY_ARCHITECTURE.md#text2cypher-in-the-local-sdk) to
+decide which diagnostics to inspect.
+
+| Operation | Local | HTTP |
+|---|---|---|
+| `get`, `search`, `search_with_context` | Raises `RuntimeError` before any HTTP call | Uses the memory API in the configured workspace |
+| `delete(memory_id)` | Raises `RuntimeError` before any HTTP call | Archives a memory |
+| `delete_source(source_id)` | Removes indexed source data from the selected graph | Local engine only |
+
+Archiving does not certify permanent removal from all derived stores.
+Treat source deletion as a separate, destructive operation. Keep scope and
+freshness checks with the application that releases an answer. See
+[agent memory and evidence](AGENT_MEMORY.md).
+
 ## 1. Status legend
 
 | Mark | Meaning |

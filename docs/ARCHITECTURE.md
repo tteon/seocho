@@ -11,6 +11,7 @@ Do not start here if you only want a first run. Use `QUICKSTART.md` or
 
 | If you need... | Read this page until... | Then read |
 |---|---|---|
+| memory revisions and answer evidence | [Agent memory](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md) | [Query architecture](QUERY_ARCHITECTURE.md) |
 | the product shape | [Architecture In One Page](#architecture-in-one-page) | [Why SEOCHO](WHY_SEOCHO.md) |
 | the runtime internals | [Runtime Boundary](#runtime-boundary) | [Runtime Architecture](RUNTIME_ARCHITECTURE.md) |
 | query and Graph-RAG internals | [Query Boundary](#query-boundary) | [Query Architecture](QUERY_ARCHITECTURE.md) |
@@ -27,7 +28,7 @@ Internally, it is split into planes so graph behavior stays reviewable.
 | Plane | Owns | Main paths |
 |---|---|---|
 | Public facade | stable user calls such as `Seocho.add()`, `Seocho.ask()`, `Seocho.local()`, `Seocho.remote()` | `src/seocho/client.py`, `src/seocho/session.py` |
-| Ontology plane | schema contract, context hash, JSON-LD, offline governance | `src/seocho/ontology*.py` |
+| Ontology plane | schema contract, context hash, JSON-LD, offline governance | `src/seocho/ontology/` |
 | Indexing plane | document ingest, extraction, linking, rule assessment, graph writes | `src/seocho/index/`, `src/seocho/rules.py` |
 | Query plane | intent, retrieval, Cypher validation, evidence, answer synthesis | `src/seocho/query/` |
 | Operating layer | the agent-facing OS surface: one `Session` binds memory (interning resolve), scheduling (admission), isolation (tenancy pin + binding verification), execution (governed agent), resources (budget) | `src/seocho/operating_layer.py`, `src/seocho/session.py` |
@@ -159,7 +160,7 @@ Use this table before editing code.
 | Change area | Start in | Also check |
 |---|---|---|
 | public SDK calls | `src/seocho/client.py`, `src/seocho/session.py` | README and Python SDK docs |
-| ontology behavior | `src/seocho/ontology*.py` | ontology docs and governance rules |
+| ontology behavior | `src/seocho/ontology/` | ontology docs and governance rules |
 | indexing or graph shaping | `src/seocho/index/`, `src/seocho/rules.py` | examples and ingestion tests |
 | query, retrieval, answering | `src/seocho/query/` | `docs/QUERY_ARCHITECTURE.md` and Graph-RAG contracts |
 | runtime routes or policy | `runtime/` | runtime compatibility tests |

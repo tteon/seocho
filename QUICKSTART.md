@@ -1,7 +1,11 @@
 # SEOCHO Quickstart
 
 Start with the generated company project. You can verify the local setup
-before configuring any live service.
+before configuring any live service. From a source checkout, try the
+[offline memory example](https://github.com/tteon/seocho/blob/main/examples/agent_memory/receipt.py)
+with `uv run --locked --python 3.12 python examples/agent_memory/receipt.py`.
+It shows how an application can withhold an answer until a correction reaches
+the graph. The example uses fixed input and requires no service.
 
 ## 1. Install
 
@@ -94,17 +98,29 @@ client = Seocho.local(
 )
 try:
     client.add("Jane Park is the CEO of Acme Corp.", database="neo4j")
-    print(client.ask("Who leads Acme Corp?", database="neo4j"))
+    result = client.ask_response("Who leads Acme Corp?", database="neo4j")
+    envelope = result.answer_envelope or {}
+    evidence = envelope.get("evidence_bundle") or {}
+    support = envelope.get("support_assessment") or {}
+    print(result.response)
+    print("Support", support.get("status") or "unreported")
+    print("Triples", evidence.get("selected_triples") or [])
 finally:
     client.close()
 ```
 
+If the result has no support status or triples, review the source before
+accepting the answer. The [local Text2Cypher guide](https://github.com/tteon/seocho/blob/main/docs/QUERY_ARCHITECTURE.md#text2cypher-in-the-local-sdk)
+shows where to check a structured query.
+
 ## 4. Run A Domain Example
 
-From the root of a configured source checkout, run the finance example.
+From the root of a configured source checkout, set `NEO4J_URI`, `NEO4J_USER`,
+`NEO4J_PASSWORD` and `MARA_API_KEY` in your environment. Use a dedicated
+test instance. This example writes six documents and can incur model charges.
 
 ```bash
-uv run python examples/finance-compliance/quickstart.py
+uv run python examples/finance-compliance/quickstart.py --graph "$NEO4J_URI"
 ```
 
 It ships:

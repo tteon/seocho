@@ -488,12 +488,36 @@ class PostgreSQLMemoryRepository:
             raise ValueError("fencing_token cannot be negative")
         with self._connection_factory() as connection:
             with connection.cursor() as cursor:
-                for entry in entries:
+                if len(entries) == 1:
+                    entry = entries[0]
                     cursor.execute(
                         """UPDATE agent_memory_outbox SET projected_at = now()
                            WHERE workspace_id = %s AND sequence = %s AND ordinal = %s
                              AND projected_at IS NULL""",
                         (workspace_id, entry.sequence, entry.ordinal),
+                    )
+                else:
+                    # Zip the keys to preserve gaps. Lock overlapping batches
+                    # in outbox order even when the join plan changes.
+                    cursor.execute(
+                        """WITH pending AS (
+                               SELECT o.workspace_id, o.sequence, o.ordinal
+                               FROM agent_memory_outbox AS o
+                               JOIN unnest(%s::bigint[], %s::integer[]) AS batch(seq, ord)
+                                 ON o.sequence = batch.seq AND o.ordinal = batch.ord
+                               WHERE o.workspace_id = %s AND o.projected_at IS NULL
+                               ORDER BY o.sequence, o.ordinal FOR UPDATE OF o
+                           )
+                           UPDATE agent_memory_outbox AS target SET projected_at = now()
+                           FROM pending
+                           WHERE target.workspace_id = pending.workspace_id
+                             AND target.sequence = pending.sequence
+                             AND target.ordinal = pending.ordinal""",
+                        (
+                            [entry.sequence for entry in entries],
+                            [entry.ordinal for entry in entries],
+                            workspace_id,
+                        ),
                     )
                 cursor.execute(
                     """INSERT INTO agent_projection_watermarks

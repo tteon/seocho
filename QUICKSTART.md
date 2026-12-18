@@ -1,104 +1,109 @@
 # SEOCHO Quickstart
 
-This is the shortest path to a working ontology-aligned graph memory.
-
-You will:
-
-1. create a tiny runnable SEOCHO project
-2. run offline preflight
-3. index documents, ask questions, and open the report
+Start with the generated company project. You can verify the local setup
+before configuring any live service.
 
 ## 1. Install
 
 ```bash
+uv venv --python 3.12
+source .venv/bin/activate
 uv pip install "seocho[local]"
 ```
 
-`seocho[local]` includes the local SDK engine, agent dependencies, and graph
-clients. This run requires a DozerDB/Neo4j Bolt endpoint; use the
-[deployment guide](docs/RUNTIME_DEPLOYMENT.md) to start one. Configure `graph`
-URI/credentials and an existing target `database` in the generated run spec.
-Offline `--dry-run` does not verify that database connectivity.
-
-Set your provider key. SEOCHO recommends MARA:
-
-```bash
-export MARA_API_KEY=...
-```
-
-Prefer OpenAI/DeepSeek/Kimi? Export that provider's key and swap the `llm=`
-string below (`"openai/gpt-4o"`, `"deepseek/deepseek-chat"`, `"kimi/kimi-k2.5"`).
-
-The Z.AI global API preset uses `ZAI_API_KEY` and `llm="zai/glm-5.1"`.
-This selects its general chat-completion endpoint; it does not configure a
-Coding Plan endpoint or an embedding model.
-Local CLI commands also accept `--provider zai --model glm-5.1`. When no model
-is set on the command line or in project config, the selected provider supplies
-its default model.
+From a source checkout, you can instead run `uv sync --locked --extra dev`
+and activate `.venv`. Use the installed `seocho` command for the steps below.
 
 ## 2. Create And Run A Project
+
+### Inspect the sample offline
 
 ```bash
 seocho new hello-seocho
 cd hello-seocho
+MARA_API_KEY=offline-example seocho run --dry-run
+```
+
+The default preset checks for a nonempty environment variable. This example
+sets a placeholder for the dry run only. No API call or graph write occurs.
+Check the preflight summary against the generated files.
+
+| File | What to check |
+|---|---|
+| `docs/acme.md` | Jane Park is the CEO of Acme Corp. This is one of three source notes. |
+| `schema.yaml` | `CEO_OF` points from Person to Company. There are four node types and five relationships. |
+| `seocho.run.yaml` | The first of three questions asks who leads Acme. The expected answer is Jane Park. |
+
+### Connect a test database and provider
+
+Use a disposable DozerDB or Neo4j instance with its own Bolt endpoint.
+See [Runtime deployment](docs/RUNTIME_DEPLOYMENT.md) for setup. Load real
+`MARA_API_KEY`, `NEO4J_USER` and `NEO4J_PASSWORD` values into the environment
+outside the project. Set `NEO4J_URI` to your test endpoint, for example
+`bolt://localhost:7687`. Replace the existing `graph:` line in
+`seocho.run.yaml` with the following top-level settings.
+
+```yaml
+graph:
+  uri: ${NEO4J_URI}
+  user: ${NEO4J_USER}
+  password: ${NEO4J_PASSWORD}
+database: neo4j
+```
+
+Use `neo4j` only on a dedicated test instance. To use another existing
+database, change `database` here and in the Python example below.
+For a different provider, change `models.default` in the YAML and `llm`
+in Python together. The [run spec guide](docs/RUN_SPECS.md) covers provider
+configuration. For example, `zai/glm-5.1` uses `ZAI_API_KEY` and the general
+chat-completion endpoint.
+
+```bash
 seocho run --dry-run
 seocho run
 ```
 
-From a cloned repository, prefix CLI commands with `uv run`:
+The second command writes graph data and can incur model charges. Open
+`report.md` in the printed run directory and compare the first answer with
+the source note and the relationship direction. Review failures and missing
+evidence even when an expected answer matches. Keep `report.json` for
+[offline comparisons](https://github.com/tteon/seocho/blob/main/docs/EXPERIMENT_PLATFORM.md).
 
-```bash
-uv run seocho new hello-seocho
-cd hello-seocho
-uv run seocho run --dry-run
-uv run seocho run
-```
-
-What happened:
-
-- `schema.yaml` declared the allowed graph shape
-- `docs/` provided source notes to index
-- `seocho.run.yaml` declared the questions
-- `report.md` and `report.json` captured answers, support status, missing
-  slots, and selected graph evidence
-
-For private datasets, failure diagnostics, and saved-run comparisons, see
-[Experiment Platform](https://github.com/tteon/seocho/blob/main/docs/EXPERIMENT_PLATFORM.md).
+| Symptom | Next check |
+|---|---|
+| Missing provider key | Check the variable for the provider selected in `models.default`. |
+| Dry run passes but the live connection fails | Verify the Bolt address, credentials and existing database on the test instance. |
+| A name matches but the evidence is incomplete | Check indexing failures and the relationship direction in the ontology. |
 
 ## 3. The Smallest SDK Example
 
+Use the same directory and live settings. This example adds a note and asks
+one question. It writes to the configured graph, so use a fresh test target
+if you need an independent run.
+
 ```python
-from seocho import Seocho, Ontology, NodeDef, RelDef, Property
+import os
+from seocho import Ontology, Seocho
 
-ontology = Ontology(
-    name="work",
-    nodes={
-        "Person": NodeDef(properties={"name": Property(str, unique=True)}),
-        "Company": NodeDef(properties={"name": Property(str, unique=True)}),
-    },
-    relationships={
-        "WORKS_AT": RelDef(source="Person", target="Company"),
-    },
+client = Seocho.local(
+    Ontology.load("schema.yaml"),
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
+    llm="mara/MiniMax-M2.7",
 )
-
-client = Seocho.local(ontology, graph="bolt://localhost:7687", llm="mara/MiniMax-M2.7")
-client.add("Marie Curie worked at the University of Paris.")
-
-print(client.ask("Where did Marie Curie work?"))
+try:
+    client.add("Jane Park is the CEO of Acme Corp.", database="neo4j")
+    print(client.ask("Who leads Acme Corp?", database="neo4j"))
+finally:
+    client.close()
 ```
-
-What happened:
-
-- the ontology declared the allowed graph shape
-- `add()` extracted graph facts that fit that shape
-- `ask()` queried the graph memory and produced an ontology-grounded answer
 
 ## 4. Run A Domain Example
 
-The finance-compliance example is the fastest complete project-shaped path:
+From the root of a configured source checkout, run the finance example.
 
 ```bash
-export MARA_API_KEY=...
 uv run python examples/finance-compliance/quickstart.py
 ```
 
@@ -116,7 +121,10 @@ If a SEOCHO runtime is already running:
 from seocho import Seocho
 
 client = Seocho.remote("http://localhost:8001")
-print(client.ask("What do we know about ACME?"))
+try:
+    print(client.ask("What do we know about ACME?"))
+finally:
+    client.close()
 ```
 
 To start the local UI/API/DozerDB stack from a cloned repository:

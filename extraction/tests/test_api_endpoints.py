@@ -1406,3 +1406,26 @@ class TestAuthOnMode:
             headers={"Authorization": f"Bearer {self._token('user', workspace_id='default')}"},
         )
         assert resp.status_code == 200
+
+
+@pytest.mark.anyio
+async def test_preflight_does_not_advertise_credentials(
+    client: httpx.AsyncClient, app_module: types.ModuleType
+) -> None:
+    origin = next(
+        (item for item in app_module._cors_origins if item != "*"), "http://localhost:8501"
+    )
+    response = await client.options(
+        "/api/chat",
+        headers={
+            "Origin": origin,
+            "Access-Control-Request-Method": "POST",
+            "Access-Control-Request-Headers": "Content-Type",
+        },
+    )
+    if app_module._cors_origins:
+        assert response.status_code == 200
+        assert response.headers["access-control-allow-origin"] in {origin, "*"}
+    else:
+        assert response.status_code == 400
+    assert "access-control-allow-credentials" not in response.headers

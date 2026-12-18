@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi.testclient import TestClient
 import pytest
@@ -429,6 +430,42 @@ def test_bundle_runtime_app_supports_graph_cot_query_mode() -> None:
     assert runtime_client.ask_calls[0]["query_mode"] == "graph_cot"
     assert runtime_client.ask_calls[0]["reasoning_mode"] is True
     assert runtime_client.ask_calls[0]["repair_budget"] == 1
+
+
+@pytest.mark.parametrize(
+    ("route", "field"),
+    [
+        ("/api/memories/search", "query"),
+        ("/api/chat", "message"),
+        ("/run_agent_semantic", "query"),
+    ],
+)
+def test_bundle_search_binds_the_configured_workspace(
+    route: str, field: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bundle = RuntimeBundle(app_name="portable-app", workspace_id="sales")
+    client = FakeBundleRuntimeClient()
+    client.workspace_id = bundle.workspace_id
+    calls = []
+
+    def record_query(
+        cypher: str, *, params: dict[str, Any], database: str
+    ) -> list[dict[str, Any]]:
+        calls.append((" ".join(cypher.split()), params, database))
+        return []
+
+    monkeypatch.setattr(client, "query", record_query)
+    with TestClient(create_bundle_runtime_app(bundle, client=client)) as http:
+        request = {field: "Acme", "databases": ["finance"]}
+        assert http.post(route, json={**request, "workspace_id": "other"}).status_code == 400
+        assert not calls
+        assert http.post(route, json={**request, "workspace_id": "sales"}).status_code == 200
+
+    # Check outside the client call, since the search handler catches query errors.
+    [(query, params, database)] = calls
+    assert "n._workspace_id = $workspace_id" in query
+    assert params["workspace_id"] == "sales"
+    assert database == "finance"
 
 
 def test_bundle_runtime_app_rejects_workspace_mismatch() -> None:

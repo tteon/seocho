@@ -7,7 +7,7 @@ from uuid import uuid4
 from ..contracts import AnswerReceipt, MemoryRevision, MemoryUsageReceipt
 from ..models import CausalToken
 from .graph import Graph
-from .journal import Journal
+from .journal import Journal, fact_candidates, unarchived
 from .types import (
     Access,
     Answer,
@@ -95,13 +95,7 @@ class OntologyAgent:
         return Context(grant.version, saved.note)
 
     def _facts(self, ws: str, key: str) -> dict[int, MemoryRevision]:
-        facts = {}
-        for e in self.journal.history(ws, key):
-            if e.event_type == "archive":
-                facts.clear()
-            else:
-                facts[e.revision] = e
-        return facts
+        return unarchived(self.journal.history(ws, key))
 
     def remember(
         self,
@@ -313,18 +307,8 @@ class OntologyAgent:
         args = (vocab, grant, entity, rule.relation, rule.anchor, rule.metric)
         if rule.metric:
             return Plan(*args)
-        facts = self._facts(scope.workspace_id, key)
-        active = [
-            e
-            for e in facts.values()
-            if (known is None or e.sequence <= known) and effective(e.payload, at)
-        ]
-        removed = {r for e in active for r in e.payload["replaces"]}
-        visible = [
-            e
-            for e in active
-            if e.revision not in removed and e.provenance_id in grant.sources
-        ]
+        candidates = fact_candidates(self.journal, scope.workspace_id, key, at, known)
+        visible = [e for e in candidates if e.provenance_id in grant.sources]
         if not visible:
             return Answer("unsupported")
         if any(e.payload["meaning"] != vocab.meaning for e in visible):

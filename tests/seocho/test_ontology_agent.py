@@ -437,3 +437,83 @@ def test_journal_indexes_revisions_without_scanning_the_workspace() -> None:
     with journal.atomic("other"):
         assert not journal.history("other", "slot")
         assert journal.append("other", "slot", payload, "one").revision == 1
+
+
+def test_replaced_payload_is_skipped_but_still_available_for_replay() -> None:
+    class Probe:
+        copies = 0
+
+        def __deepcopy__(self, memo: Any) -> "Probe":
+            Probe.copies += 1
+            return self
+
+    a = fresh()
+    first = remember(a)
+    remember(a, "Jane", replaces=(first.revision,))
+    a.sync("alpha")
+    assert isinstance(a.journal, InMemoryJournal)
+    original = next(r for r in a.journal._log["alpha"] if r.event_type == "fact")
+    original.payload["probe"] = Probe()
+    assert a.ask(BOB, Q).value == "Jane"
+    assert Probe.copies == 0
+    assert a.ask(BOB, Q, known_at=first.sequence).value == "Alex"
+    assert Probe.copies > 0
+
+
+def test_unreadable_replacement_still_suppresses_predecessor() -> None:
+    a = fresh()
+    remember(a)
+    remember(a, "Jane", replaces=(1,), source="board", valid_from=FEB)
+    a.sync("alpha")
+    a.access = lambda _: replace(GRANT, sources=frozenset({"charter", "directory"}))
+    assert a.ask(BOB, Q, valid_at=JAN).value == "Alex"
+    assert a.ask(BOB, Q, valid_at=FEB).status == "unsupported"
+
+
+def test_graph_cannot_mutate_the_journal_snapshot(monkeypatch: Any) -> None:
+    a = fresh()
+    remember(a)
+    a.sync("alpha")
+    read = a.graph.read
+
+    def tamper(*args: Any) -> bool:
+        assert read(*args)
+        args[-1]["value"] = "injected"
+        return True
+
+    monkeypatch.setattr(a.graph, "read", tamper)
+    assert a.ask(BOB, Q).status == "stale"
+    monkeypatch.setattr(a.graph, "read", read)
+    assert a.ask(BOB, Q).value == "Alex"
+
+
+def test_custom_history_still_controls_reads() -> None:
+    class Filtered(InMemoryJournal):
+        restricted = False
+
+        def history(self, ws: str, key: str) -> tuple[Any, ...]:
+            if self.restricted and key.startswith("fact:"):
+                return ()
+            return super().history(ws, key)
+
+    journal = Filtered()
+    a = OntologyAgent(journal, InMemoryGraph(), access)
+    publish(a, vocabulary())
+    remember(a)
+    a.sync("alpha")
+    assert a.ask(BOB, Q).value == "Alex"
+    journal.restricted = True
+    assert a.ask(BOB, Q).status == "unsupported"
+
+
+def test_instance_history_override_is_respected(monkeypatch: Any) -> None:
+    a = fresh()
+    remember(a)
+    a.sync("alpha")
+    history = a.journal.history
+
+    def restricted(ws: str, key: str) -> tuple[Any, ...]:
+        return () if key.startswith("fact:") else history(ws, key)
+
+    monkeypatch.setattr(a.journal, "history", restricted)
+    assert a.ask(BOB, Q).status == "unsupported"

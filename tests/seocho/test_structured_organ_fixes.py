@@ -15,8 +15,10 @@ from typing import Any, Dict, List
 
 import pytest
 
+from seocho.ontology import NodeDef, Ontology, P, RelDef
 from seocho.query.arm_config import ArmConfig
 from seocho.query.grounded_text2cypher import build_text2cypher_system_prompt
+from seocho.query.intern_grounding import node_name_parameters
 from seocho.query.structured_orchestrator import (
     StructuredQueryOrchestrator,
     StructuredQueryResult,
@@ -123,14 +125,16 @@ def test_resolution_off_when_intern_organ_off():
     store = _FakeStore(resolve_rows={"bcc": "basal cell skin cancer"})
     arm = ArmConfig.governed().without("intern")
     o = _orch(arm, store=store)
-    resolved, notes = o._resolve_entity_params({"disease_name": "BCC"}, "ws")
+    resolved, notes = o._resolve_entity_params(
+        "MATCH (d:Disease {name:$disease_name}) RETURN d", {"disease_name": "BCC"}, "ws")
     assert resolved["disease_name"] == "BCC" and notes == {}
 
 
 def test_resolution_rewrites_param_to_canonical_name():
     store = _FakeStore(resolve_rows={"bcc": "basal cell skin cancer"})
     o = _orch(ArmConfig.governed(), store=store)
-    resolved, notes = o._resolve_entity_params({"disease_name": "BCC"}, "ws")
+    resolved, notes = o._resolve_entity_params(
+        "MATCH (d:Disease {name:$disease_name}) RETURN d", {"disease_name": "BCC"}, "ws")
     assert resolved["disease_name"] == "basal cell skin cancer"
     assert notes == {"disease_name=BCC": "basal cell skin cancer"}
     # the resolver query itself must be tenant-scoped when the workspace organ is ON
@@ -143,7 +147,7 @@ def test_resolution_unscoped_when_workspace_organ_off():
     store = _FakeStore(resolve_rows={"atlas": "Atlas"})
     arm = ArmConfig.governed().without("workspace")
     o = _orch(arm, store=store)
-    o._resolve_entity_params({"name": "Atlas"}, "ws")
+    o._resolve_entity_params("MATCH (n {name:$name}) RETURN n", {"name": "Atlas"}, "ws")
     assert store.calls, "resolver should still run"
     assert all("_workspace_id = $ws" not in c["cypher"] for c in store.calls)
 
@@ -166,3 +170,55 @@ def test_generator_prompt_unscoped_forbids_tenant_filter():
     p = build_text2cypher_system_prompt("SCHEMA", workspace_scoped=False)
     assert "Do NOT add any `_workspace_id`" in p
     assert "{_workspace_id: $workspace_id}` on EVERY node" not in p
+
+
+def test_name_resolution_preserves_transfer_filters() -> None:
+    """Other account names in the workspace must not change the transfer total."""
+    store = _FakeStore(resolve_rows={"atlas": "Atlas", "usd": "USD Exchange",
+                                    "settled": "Settled Services"})
+    params = {"who": "atlas", "cur": "USD", "state": "settled"}
+    cypher = (
+        "MATCH (a:Account {_workspace_id:$workspace_id})-[r:TRANSFER]->"
+        "(b:Account {_workspace_id:$workspace_id}) "
+        "WHERE a.name = $who AND r.currency = $cur AND r.status = $state "
+        "RETURN sum(r.amount) AS total LIMIT $limit"
+    )
+    o = _orch(ArmConfig.governed(), store, gen=lambda q, s: (cypher, params))
+    o.ontology = Ontology("test", nodes={"Account": NodeDef(properties={"name": P(str)})},
+                          relationships={"TRANSFER": RelDef(
+                              source="Account", target="Account",
+                              properties={"currency": P(str), "status": P(str), "amount": P(int)})})
+    result = o.answer("How much did Atlas send in settled USD transfers?", None, workspace_id="ws")
+    assert not result.guardrail_rejected
+    assert store.calls[-1]["params"] == {**params, "who": "Atlas", "workspace_id": "ws", "limit": 50}
+    assert result.entity_resolutions == {"who=atlas": "Atlas"}
+    assert [call["params"]["t"] for call in store.calls[:-1]] == ["atlas"]
+    assert params["who"] == "atlas"
+
+
+@pytest.mark.parametrize(("cypher", "keys"), [
+    ("MATCH (a:Account {name:$x, currency:$name}) RETURN a", {"x"}),
+    ("match (a:`Account`)-[:PAID]->(b) where b.`name` in $payees return a", {"payees"}),
+    ("MATCH (a) WHERE a.name=$x OR a.name=$x RETURN a", {"x"}),
+    ("MATCH (a) WHERE a.name=$x AND a.code=$x RETURN a", set()),
+    ("MATCH (a {name:$x}) RETURN $x AS input", set()),
+    ("MATCH (a)-[r:PAID {name:$x}]->(b) WHERE r.name=$y RETURN b", set()),
+    ("MATCH (a) WHERE a.Name=$wrongCase AND a.date=$date RETURN a", set()),
+    ("MATCH (a) WHERE a.name=$x + $y RETURN a", set()),
+    ("MATCH (a) WITH a AS b WHERE b.name=$x RETURN b", set()),
+    ("MATCH (a) WHERE a.code=$x /* AND a.name=$comment */ RETURN 'WHERE a.name=$text'", set()),
+    ("MATCH (a) WHERE a.code=$name // WHERE a.name=$comment\n RETURN a", set()),
+    ("MATCH (a) WHERE a.name=$x RETURN a.`$x`", {"x"}),
+])
+def test_only_unambiguous_node_name_bindings(cypher: str, keys: set[str]) -> None:
+    assert node_name_parameters(cypher) == keys
+
+
+def test_list_values_keep_their_roles() -> None:
+    store = _FakeStore(resolve_rows={"atlas": "Atlas", "usd": "USD Exchange"})
+    o = _orch(ArmConfig.governed(), store)
+    resolved, _ = o._resolve_entity_params(
+        "MATCH (a) WHERE a.name IN $who AND a.currency IN $codes RETURN a",
+        {"who": ["atlas"], "codes": ["USD"]}, "ws")
+    assert resolved == {"who": ["Atlas"], "codes": ["USD"]}
+    assert len(store.calls) == 1

@@ -28,6 +28,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from .arm_config import ArmConfig
 from .hybrid_planner import policy_from_ontology
+from .intern_grounding import node_name_parameters
 from .workload_compiler import validate_text2cypher_fallback
 
 
@@ -160,18 +161,13 @@ class StructuredQueryOrchestrator:
         )
 
     # -- intern organ, READ side (seocho-zfe): string -> canonical entity ------
-    def _resolve_entity_params(self, gen_params: Dict[str, Any], workspace_id: str
-                               ) -> Tuple[Dict[str, Any], Dict[str, str]]:
-        """Resolve the generator's entity-name params against the CANONICAL entity
-        store before execution. The medical A/B exposed this as the binding gap:
-        every generated query was structurally valid but `name = $param` exact
-        string equality missed the canonical surface form ("BCC" vs "basal cell
-        skin cancer") -> 90% abstain. With the intern organ ON, each string param
-        is resolved (exact-normalized first, then containment, shortest match) to
-        the stored canonical name; OFF keeps raw string equality — which makes the
-        intern flag a REAL query-time ablation instead of a no-op."""
+    def _resolve_entity_params(
+        self, cypher: str, gen_params: Dict[str, Any], workspace_id: str,
+    ) -> Tuple[Dict[str, Any], Dict[str, str]]:
+        """Resolve name bindings only. Keep codes, dates and other filters literal."""
         if not self.arm.intern:
             return gen_params, {}
+        name_keys = node_name_parameters(cypher)
         resolved: Dict[str, Any] = dict(gen_params)
         notes: Dict[str, str] = {}
         # workspace organ gates the WHOLE tenant boundary: when off, name resolution
@@ -180,6 +176,8 @@ class StructuredQueryOrchestrator:
         # a no-workspace arm and mask the leak (probe-1 confound).
         scope_ws = workspace_id if self.arm.workspace_enforce else None
         for key, value in gen_params.items():
+            if key not in name_keys:
+                continue
             values = value if isinstance(value, list) else [value]
             if not values or not all(isinstance(x, str) and len(x) >= 3 for x in values):
                 continue
@@ -276,7 +274,7 @@ class StructuredQueryOrchestrator:
         exec_params = gen_params
         _t1 = time.perf_counter()
         if not rejected:
-            exec_params, resolutions = self._resolve_entity_params(gen_params, workspace_id)
+            exec_params, resolutions = self._resolve_entity_params(cypher, gen_params, workspace_id)
         _t["entity_resolve"] = (time.perf_counter() - _t1) * 1000
         _t1 = time.perf_counter()
         rows = [] if rejected else self._execute(cypher, workspace_id, exec_params)

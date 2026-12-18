@@ -63,7 +63,18 @@ fn identifier(value: &str) -> bool {
 }
 
 impl Binding {
+    /// Existing parameterized query for a host that resolves coverage itself.
     pub fn compile(&self, request: &Selection) -> Result<Read, Refusal> {
+        self.render(request, false)
+    }
+
+    /// A single statement that returns coverage alongside the aggregate.
+    /// The consumer must check candidates, matched and valued before using total.
+    pub fn compile_with_coverage(&self, request: &Selection) -> Result<Read, Refusal> {
+        self.render(request, true)
+    }
+
+    fn render(&self, request: &Selection, coverage: bool) -> Result<Read, Refusal> {
         let filters = &self.required_filters;
         if [
             &self.definition_id,
@@ -117,10 +128,34 @@ impl Binding {
             parameters.insert(name, value.clone());
         }
         conditions.push("r._workspace_id = $workspace_id".to_owned());
-        let cypher = format!(
-            "MATCH (a:{} {{_workspace_id:$workspace_id}})-[r:{}]->(b:{} {{_workspace_id:$workspace_id}}) WHERE {} RETURN {total} AS total LIMIT $limit",
-            self.source, self.relationship, self.target, conditions.join(" AND ")
+        let pattern = format!(
+            "(a:{} {{_workspace_id:$workspace_id}})-[r:{}]->(b:{} {{_workspace_id:$workspace_id}})",
+            self.source, self.relationship, self.target
         );
+        let predicate = conditions.join(" AND ");
+        let cypher = if coverage {
+            let label = if anchor == "a" {
+                &self.source
+            } else {
+                &self.target
+            };
+            let valued = match &self.metric {
+                Metric::Sum(key) => format!("count(r.{key})"),
+                Metric::CountEdges => "count(r)".to_string(),
+            };
+            // Bound candidate collection before traversing. An empty optional
+            // match still emits one row with a zero matched count.
+            format!(
+                "MATCH (n:{label} {{_workspace_id:$workspace_id, name:$entity}}) \
+                 WITH n LIMIT 2 \
+                 WITH count(n) AS candidates, head(collect(n)) AS {anchor} \
+                 OPTIONAL MATCH {pattern} WHERE candidates = 1 AND {predicate} \
+                 RETURN candidates, count(r) AS matched, {valued} AS valued, \
+                 {total} AS total LIMIT $limit"
+            )
+        } else {
+            format!("MATCH {pattern} WHERE {predicate} RETURN {total} AS total LIMIT $limit")
+        };
         Ok(Read { cypher, parameters })
     }
 }
@@ -173,6 +208,30 @@ mod tests {
         assert_eq!(outbound.cypher.replace("a.name", "b.name"), incoming.cypher);
         binding.metric = Metric::CountEdges;
         assert!(binding.compile(&req)?.cypher.contains("count(r)"));
+        Ok(())
+    }
+
+    #[test]
+    fn coverage_checks_the_selected_role_inside_one_statement() -> Result<(), Refusal> {
+        let (mut binding, mut request) = example();
+        for (role, anchor) in [("sender", "a"), ("recipient", "b")] {
+            request.role = role.into();
+            let read = binding.compile_with_coverage(&request)?;
+            assert_eq!(read.parameters, binding.compile(&request)?.parameters);
+            assert!(read.cypher.contains("WITH n LIMIT 2"));
+            assert!(read
+                .cypher
+                .contains(&format!("head(collect(n)) AS {anchor} ")));
+            assert!(read.cypher.contains("WHERE candidates = 1 AND"));
+            assert!(read
+                .cypher
+                .contains("count(r) AS matched, count(r.amount) AS valued"));
+            assert_eq!(read.cypher.matches("$workspace_id").count(), 4);
+        }
+        binding.metric = Metric::CountEdges;
+        let edges = binding.compile_with_coverage(&request)?;
+        assert!(edges.cypher.contains("count(r) AS valued"));
+        assert!(!edges.cypher.contains("r.amount"));
         Ok(())
     }
 

@@ -102,3 +102,16 @@ Semantic review requires an equal-answer comparison, including ambiguous aggrega
 
 
 The evidence library calls no model. Report the first transfer separately from repeated fully consumed reads. Measure CPU, faults, proportional memory, p50, p95 and p99 across payloads and reader counts. Record input tokens and tool calls separately when the agent is added. Keep model choice fixed between retrieval arms.
+
+### Read-only evidence workers
+
+Only the authority needs a writable lifecycle backend. Workers open an existing
+v2 control database with `PointerReader::open` and call
+`Revision::observe_reader` before and after computing a result. Each call
+reads the current committed pointer. A missing or invalid database must
+stop the read. Reconnect if the control database file itself is replaced.
+
+The handle limits operations on this connection. Deploy workers with separate
+OS permissions to prevent them from reopening the file for writes. Keep SQLite
+WAL sidecars available to read-only consumers. Host policy must still
+authenticate every actor and recheck the data snapshot on release.

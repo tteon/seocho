@@ -25,6 +25,6 @@ pub use error::LifecycleError;
 pub use fence::{FencingToken, Scope};
 pub use seocho_lifecycle_proto::{ErrorCode, ObservedToken};
 pub use sqlite::{
-    AcquireRequest, ActivateRequest, Activation, LeaseGrant, LifecycleBackend, PointerView,
+    AcquireRequest, ActivateRequest, Activation, LeaseGrant, LifecycleBackend, PointerReader, PointerView,
     SqliteBackend, DEFAULT_MAX_TTL_MS,
 };

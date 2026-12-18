@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import json
+from pathlib import Path
 
 import pytest
 
@@ -189,3 +190,28 @@ def test_debug_flag_prints_traceback(toy_group, capsys) -> None:
 def test_duplicate_group_registration_is_refused(toy_group) -> None:
     with pytest.raises(ValueError, match="already registered"):
         register_group(CommandGroup(name="toy", register=lambda s: None, handle=lambda a: 1))
+
+
+def test_empty_results_distinguish_search_graphs_and_traces(
+    capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    trace_file = tmp_path / "empty.jsonl"
+    trace_file.touch()
+    for output_json in (False, True):
+        cli._print_search_results([], output_json)
+        cli._print_graphs([], output_json)
+        argv = ["traces", "--path", str(trace_file)]
+        if output_json:
+            argv.append("--json")
+        assert cli.main(argv) == 0
+
+        output = capsys.readouterr()
+        assert output.err == ""
+        if output_json:
+            assert output.out.splitlines() == ["[]", "[]", "[]"]
+        else:
+            assert output.out.splitlines() == [
+                "No search results found.",
+                "No configured graph targets found.",
+                "No matching trace spans found.",
+            ]

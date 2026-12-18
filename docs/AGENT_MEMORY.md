@@ -209,6 +209,27 @@ The reader must ask the same scoped question with the reference and satisfy
 current access, vocabulary and evidence checks, even on a historical read.
 For a correction use a new request ID and explicitly list replaced revisions.
 
+### Hand a receipt to another agent
+
+Run `uv run --locked python -m examples.agent_memory.handoff` from the checkout.
+The [offline example](../examples/agent_memory/handoff.py) gives a verifier in
+another session a receipt ID. The host supplies its own question and recipient
+scope. Missing IDs stop here because omitting a reference starts a fresh lookup.
+
+The verifier asks with the ID before calling an approved model and again
+before releasing the answer. A revoked grant or a new revision can invalidate
+the ID even when the displayed name stays the same. The demo uses a local
+echo function. Its host checks the recipient and source IDs against an explicit
+policy for that callback. The host keeps the final receipt for audit and
+releases only the exact verified name. Each supported ask records a receipt.
+The host must handle timeouts and exceptions without
+returning a cached value.
+
+Source access alone grants no permission to send data to an external provider.
+Check egress policy before dispatch. The second check cannot recall data
+already sent, and access can still change after the last check. Run a fresh
+query only for a separately authorized request.
+
 ### Isolated service
 
 Run `python -m examples.agent_memory.live` on Linux from a source checkout

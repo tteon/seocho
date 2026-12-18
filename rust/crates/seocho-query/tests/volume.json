@@ -1,0 +1,11 @@
+{
+  "definition_id": "volume",
+  "version": "1.0.0",
+  "source": "Account",
+  "source_role": "sender",
+  "relationship": "TRANSFER",
+  "target": "Account",
+  "target_role": "recipient",
+  "metric": {"sum": "amount"},
+  "required_filters": ["currency", "status"]
+}

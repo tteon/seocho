@@ -298,3 +298,29 @@ accepts candidate indices relative to one already filtered list. It gives
 exact phrases priority, then combines one-based ranks with offset ten.
 Lexical order and input order break ties. A missing vector contributes no
 vote. These indices expire with the request and are never persistent IDs.
+
+### Compile a reviewed single-hop aggregate
+
+A caller resolves the definition and version against an authorized catalog.
+It passes the matching binding file to the Rust command. The interpreter
+supplies only a role, an entity name and all required string filters alongside
+the definition reference. For example, from the Rust workspace run
+
+```sh
+echo '{"definition_id":"volume","version":"1.0.0","role":"sender","entity":"Atlas","filters":{"currency":"USD","status":"settled"}}' |
+  cargo run --locked -q -p seocho-query --bin seocho-compile -- crates/seocho-query/tests/volume.json
+```
+
+The returned query anchors Atlas on the source account. Selecting recipient
+anchors it on the destination. Every matched edge contributes once. The
+executor must bind the authenticated workspace on both nodes and the edge,
+supply a positive result limit and recheck the definition before release.
+A result limit cannot bound the cost of the aggregation. Require unique
+entity names per workspace or resolve ambiguity before calling this compiler.
+
+The CLI accepts up to 64 KiB per input and produces no query on invalid
+bindings, unknown fields, stale references or missing filters. A caller
+must request clarification on a missing role or ambiguous definition.
+The only metrics are an edge count and a sum over an approved edge
+property. SQL expressions, catalog discovery, natural language interpretation
+and database calls stay outside the compiler.

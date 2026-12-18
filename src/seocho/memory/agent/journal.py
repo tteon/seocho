@@ -7,7 +7,7 @@ from threading import RLock
 from typing import Any, Iterator, Protocol
 
 from ..contracts import AnswerReceipt, MemoryRevision
-from .types import digest, now, stamp, text
+from .types import digest, effective, now, stamp, text
 
 
 class Journal(Protocol):
@@ -46,11 +46,14 @@ class InMemoryJournal:
         with self._lock:
             yield
 
-    def history(self, ws: str, key: str) -> tuple[MemoryRevision, ...]:
+    def _entries(self, ws: str, key: str) -> tuple[MemoryRevision, ...]:
         entries = self._history.get(ws, {}).get(key)
         if entries is None:
             return ()
-        return deepcopy(tuple(entries) if isinstance(entries, list) else (entries,))
+        return tuple(entries) if isinstance(entries, list) else (entries,)
+
+    def history(self, ws: str, key: str) -> tuple[MemoryRevision, ...]:
+        return deepcopy(self._entries(ws, key))
 
     def append(
         self, ws: str, key: str, data: dict[str, Any], request: str
@@ -106,3 +109,37 @@ class InMemoryJournal:
             and old.ontology_version == pin
             and old.usage.memory_revision_refs == refs
         )
+
+
+def unarchived(entries: tuple[MemoryRevision, ...]) -> dict[int, MemoryRevision]:
+    facts: dict[int, MemoryRevision] = {}
+    for e in entries:
+        if e.event_type == "archive":
+            facts.clear()
+        else:
+            facts[e.revision] = e
+    return facts
+
+
+def fact_candidates(
+    journal: Journal, ws: str, key: str, at: str, known: int | None
+) -> list[MemoryRevision]:
+    """Select under the journal lock. The caller still enforces access."""
+    # Only the built-in store owns these private entries. Subclasses may
+    # implement their own history semantics and must go through history().
+    if type(journal) is InMemoryJournal and "history" not in vars(journal):
+        return deepcopy(_eligible(journal._entries(ws, key), at, known))
+    return _eligible(journal.history(ws, key), at, known)
+
+
+def _eligible(
+    entries: tuple[MemoryRevision, ...], at: str, known: int | None
+) -> list[MemoryRevision]:
+    active = [
+        e
+        for e in unarchived(entries).values()
+        if (known is None or e.sequence <= known) and effective(e.payload, at)
+    ]
+    # A correction can suppress an older fact even if its source is hidden.
+    removed = {r for e in active for r in e.payload["replaces"]}
+    return [e for e in active if e.revision not in removed]

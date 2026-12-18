@@ -283,3 +283,18 @@ artifact reads; extraction exposes compatibility adapters (ADR-0234). Prompt
 composition and constraint slices share pure SHACL candidate merging. This
 refactor preserves intent, required slots, provenance, insufficiency and existing
 ranking behavior; it is not new answer-quality evidence.
+
+### Native ranking compatibility
+
+Ontology grounding can score a query against its candidate vectors through
+the optional Rust extension. The caller still owns filtering, the embedding
+model and the lifetime of the per-scorer cache. Keep that cache within one
+authorized scope. Empty labels score zero. An invalid vector width raises an
+error before ranking. Python-only installations keep their local cosine
+calculation. Custom scorers retain their pairwise contract.
+
+For consumers combining lexical and semantic results, the Rust query library
+accepts candidate indices relative to one already filtered list. It gives
+exact phrases priority, then combines one-based ranks with offset ten.
+Lexical order and input order break ties. A missing vector contributes no
+vote. These indices expire with the request and are never persistent IDs.

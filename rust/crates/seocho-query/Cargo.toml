@@ -1,0 +1,9 @@
+[package]
+name = "seocho-query"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+description = "SEOCHO query execution primitives independent of Python and storage"
+
+[lints]
+workspace = true

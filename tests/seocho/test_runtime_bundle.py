@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 from fastapi.testclient import TestClient
 import pytest
@@ -439,13 +440,17 @@ def test_bundle_runtime_app_supports_graph_cot_query_mode() -> None:
         ("/run_agent_semantic", "query"),
     ],
 )
-def test_bundle_search_binds_the_configured_workspace(route, field, monkeypatch):
+def test_bundle_search_binds_the_configured_workspace(
+    route: str, field: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     bundle = RuntimeBundle(app_name="portable-app", workspace_id="sales")
     client = FakeBundleRuntimeClient()
     client.workspace_id = bundle.workspace_id
     calls = []
 
-    def record_query(cypher, *, params, database):
+    def record_query(
+        cypher: str, *, params: dict[str, Any], database: str
+    ) -> list[dict[str, Any]]:
         calls.append((" ".join(cypher.split()), params, database))
         return []
 

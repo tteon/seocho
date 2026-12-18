@@ -4,26 +4,38 @@ use pyo3::prelude::*;
 /// Returns 0.0 for empty or mismatched-length inputs.
 #[pyfunction]
 pub fn cosine_similarity(a: Vec<f64>, b: Vec<f64>) -> f64 {
-    if a.is_empty() || b.is_empty() || a.len() != b.len() {
-        return 0.0;
-    }
+    seocho_query::cosine(&a, &b).unwrap_or(0.0)
+}
 
-    let mut dot = 0.0_f64;
-    let mut norm_a = 0.0_f64;
-    let mut norm_b = 0.0_f64;
+/// One query against a batch of already scoped candidates.
+#[pyfunction]
+pub fn score_candidates(
+    py: Python<'_>,
+    intent: Vec<f64>,
+    candidates: Vec<Vec<f64>>,
+) -> PyResult<Vec<f64>> {
+    py.allow_threads(move || {
+        candidates
+            .iter()
+            .map(|vector| seocho_query::cosine(&intent, vector).map_err(rank_error))
+            .collect()
+    })
+}
 
-    for (x, y) in a.iter().zip(b.iter()) {
-        dot += x * y;
-        norm_a += x * x;
-        norm_b += y * y;
-    }
+fn rank_error(error: seocho_query::RankError) -> PyErr {
+    pyo3::exceptions::PyValueError::new_err(format!("invalid ranking input: {error:?}"))
+}
 
-    if norm_a <= 0.0 || norm_b <= 0.0 {
-        return 0.0;
-    }
-
-    let result = dot / (norm_a.sqrt() * norm_b.sqrt());
-    result.clamp(-1.0, 1.0)
+#[pyfunction]
+pub fn hybrid_order(
+    py: Python<'_>,
+    lexical: Vec<usize>,
+    semantic: Vec<Option<f64>>,
+    exact: Vec<bool>,
+    limit: usize,
+) -> PyResult<Vec<usize>> {
+    py.allow_threads(move || seocho_query::hybrid_order(&lexical, &semantic, &exact, limit))
+        .map_err(rank_error)
 }
 
 /// Compute NxN cosine similarity matrix for a list of vectors.
@@ -99,11 +111,7 @@ mod tests {
 
     #[test]
     fn test_matrix_3x3() {
-        let vecs = vec![
-            vec![1.0, 0.0],
-            vec![0.0, 1.0],
-            vec![1.0, 1.0],
-        ];
+        let vecs = vec![vec![1.0, 0.0], vec![0.0, 1.0], vec![1.0, 1.0]];
         let m = cosine_similarity_matrix(vecs);
         assert_eq!(m.len(), 3);
         assert!((m[0][0] - 1.0).abs() < 1e-9);

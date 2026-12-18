@@ -159,6 +159,8 @@ uv run pytest \
   tests/seocho/test_unbound_slot.py \
   tests/seocho/test_query_projection.py \
   tests/seocho/test_text2cypher_literals.py \
+  tests/seocho/test_embedding_grounding.py \
+  tests/seocho/test_ontology_grounding.py \
   tests/seocho/test_structured_organ_fixes.py \
   tests/seocho/test_prompt_prefix_stability.py \
   tests/seocho/test_run_spec.py \

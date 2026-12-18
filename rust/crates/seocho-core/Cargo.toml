@@ -8,6 +8,7 @@ name = "seocho_core"
 crate-type = ["cdylib"]
 
 [dependencies]
+seocho-query = { path = "../seocho-query" }
 pyo3 = { version = "0.23" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

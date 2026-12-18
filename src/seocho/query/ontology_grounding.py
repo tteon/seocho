@@ -25,6 +25,8 @@ from __future__ import annotations
 import re
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from .embedding_grounding import EmbeddingScorer
+
 # Structural noise tokens in type names — carry no grounding signal.
 _TYPE_STOPWORDS = {
     "has", "have", "is", "are", "of", "by", "to", "the", "a", "an", "in",
@@ -89,7 +91,10 @@ def ground(
     ties don't flake). Mirrors fibo_ground's (type, score) output shape.
     """
     score_fn = scorer or lexical_similarity
-    scored = [(c, score_fn(intent, c)) for c in candidates]
+    if type(score_fn) is EmbeddingScorer:
+        scored = list(zip(candidates, score_fn.score_many(intent, candidates), strict=True))
+    else:
+        scored = [(c, score_fn(intent, c)) for c in candidates]
     scored = [(c, s) for c, s in scored if s >= threshold]
     scored.sort(key=lambda cs: (-cs[1], cs[0]))
     return scored[:top_k]

@@ -346,10 +346,21 @@ echo '{"definition_id":"volume","version":"1.0.0","role":"recipient","entity":"A
 ```
 
 The expected output is `{"total":30}`. Changing the role to `sender`
-returns `{"total":140}`. Resolve one canonical name and confirm source
-coverage first. An empty match can return zero, including for an unknown
-name. A zero alone cannot establish absence. Use integer amounts in an
-approved unit. Other result types fail the read. A nonzero exit means
-no supported result. The ten-second client wait limit on execution does
+returns `{"total":140}`. The reader checks the anchor and the aggregate
+in the same query. It collects at most two anchors to detect ambiguity.
+These nonzero exits leave stdout empty.
+
+| Code | Next action |
+| --- | --- |
+| `unknown_entity` | Resolve the canonical entity in the authorized workspace. |
+| `ambiguous_entity` | Ask which entity the user means. |
+| `no_matching_edges` | Verify filters and source completeness before considering a zero. |
+| `missing_value` | Obtain the missing measure before summing. |
+
+One matched edge carrying an integer amount of zero still returns zero.
+A closed ledger may justify a zero even without edges. Callers must
+establish that coverage separately. The standalone compiler retains
+its original query shape for hosts that already perform their own checks.
+Use integer amounts in an approved unit. Other result types fail the read. The ten-second client wait limit on execution does
 not guarantee cancellation at the server. Configure server limits too.
 Recheck access and source freshness before using a result in an answer.

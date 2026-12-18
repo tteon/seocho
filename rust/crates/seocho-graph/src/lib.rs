@@ -12,7 +12,22 @@ pub enum Error {
     Refused(Refusal),
     Deadline,
     Database,
+    UnknownEntity,
+    AmbiguousEntity,
+    NoMatchingEdges,
+    MissingValue,
     UnexpectedResult,
+}
+
+fn check_coverage(candidates: i64, matched: i64, valued: i64) -> Result<(), Error> {
+    match (candidates, matched, valued) {
+        (0, 0, 0) => Err(Error::UnknownEntity),
+        (2, 0, 0) => Err(Error::AmbiguousEntity),
+        (1, 0, 0) => Err(Error::NoMatchingEdges),
+        (1, n, v) if n > 0 && v >= 0 && v < n => Err(Error::MissingValue),
+        (1, n, v) if n > 0 && v == n => Ok(()),
+        _ => Err(Error::UnexpectedResult),
+    }
 }
 
 /// The only constructor compiles a selection. Text authored by a user or
@@ -28,7 +43,9 @@ impl Aggregate {
         if workspace.trim().is_empty() || workspace.trim() != workspace {
             return Err(Error::InvalidWorkspace);
         }
-        let read = binding.compile(selection).map_err(Error::Refused)?;
+        let read = binding
+            .compile_with_coverage(selection)
+            .map_err(Error::Refused)?;
         let stmt = query(&read.cypher)
             .params(read.parameters)
             .param("workspace_id", workspace)
@@ -49,9 +66,9 @@ impl Aggregate {
                 .await
                 .map_err(|_| Error::Database)?
                 .ok_or(Error::UnexpectedResult)?;
-            let total = row
-                .get::<i64>("total")
-                .map_err(|_| Error::UnexpectedResult)?;
+            let get = |key| row.get::<i64>(key).map_err(|_| Error::UnexpectedResult);
+            check_coverage(get("candidates")?, get("matched")?, get("valued")?)?;
+            let total = get("total")?;
             if stream.next().await.map_err(|_| Error::Database)?.is_some() {
                 return Err(Error::UnexpectedResult);
             }
@@ -65,6 +82,18 @@ impl Aggregate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn require_one_anchor_and_complete_observations() {
+        assert_eq!(check_coverage(0, 0, 0), Err(Error::UnknownEntity));
+        assert_eq!(check_coverage(2, 0, 0), Err(Error::AmbiguousEntity));
+        assert_eq!(check_coverage(1, 0, 0), Err(Error::NoMatchingEdges));
+        assert_eq!(check_coverage(1, 3, 2), Err(Error::MissingValue));
+        assert_eq!(check_coverage(1, 2, 2), Ok(()));
+        for (c, n, v) in [(-1, 0, 0), (3, 0, 0), (1, 1, 2), (1, 0, -1), (0, 1, 1)] {
+            assert_eq!(check_coverage(c, n, v), Err(Error::UnexpectedResult));
+        }
+    }
 
     #[test]
     fn compile_before_connecting() -> Result<(), Box<dyn std::error::Error>> {

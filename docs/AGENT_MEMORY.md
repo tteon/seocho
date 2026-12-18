@@ -209,6 +209,35 @@ The reader must ask the same scoped question with the reference and satisfy
 current access, vocabulary and evidence checks, even on a historical read.
 For a correction use a new request ID and explicitly list replaced revisions.
 
+### Reusing PostgreSQL connections in an SDK host
+
+`PostgresJournal(dsn)` opens a new connection per outer transaction. A
+long-lived synchronous host with the `postgres` extra can instead share one
+bounded pool inside a process. It checks connection health on checkout.
+Create it after forking and drain all workers
+before leaving the context. A journal retained after exit has a closed pool.
+
+```python
+from seocho.memory.agent import DozerGraph, OntologyAgent, PostgresJournal
+
+with PostgresJournal.pooled(dsn, min_size=1, max_size=4, timeout=5) as journal:
+    journal.install()
+    agent = OntologyAgent(journal, DozerGraph(driver), access)
+    serve(agent)  # Application callback that returns after its workers stop
+```
+
+Size the total across processes against the database connection limit.
+The timeout (default 30 seconds) applies separately to initial pool readiness
+and connection checkout. A busy workspace can occupy every connection. Set
+PostgreSQL lock and statement timeouts in the DSN as appropriate. Neither
+checkout checks nor timeouts retry a failed transaction. Each outer
+transaction checks out a connection, sets the local search path, acquires
+the workspace lock and returns the connection after commit or rollback.
+Nested operations in the same workspace share that transaction. A receipt
+check can use different connections before and after graph access. Keep
+model calls outside transactions. The example server still uses direct
+connections.
+
 ### Isolated service
 
 Run `python -m examples.agent_memory.live` on Linux from a source checkout

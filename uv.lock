@@ -4717,9 +4717,6 @@ wheels = [
 binary = [
     { name = "psycopg-binary", marker = "implementation_name != 'pypy'" },
 ]
-pool = [
-    { name = "psycopg-pool" },
-]
 
 [[package]]
 name = "psycopg-binary"
@@ -6016,7 +6013,8 @@ pdf = [
     { name = "opendataloader-pdf" },
 ]
 postgres = [
-    { name = "psycopg", extra = ["binary", "pool"] },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "psycopg-pool" },
 ]
 
 [package.metadata]
@@ -6068,7 +6066,8 @@ requires-dist = [
     { name = "owlready2", marker = "extra == 'ontology'" },
     { name = "pandas", marker = "extra == 'ci'" },
     { name = "pandas", marker = "extra == 'dev'" },
-    { name = "psycopg", extras = ["binary", "pool"], marker = "extra == 'postgres'", specifier = ">=3.1" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.1" },
+    { name = "psycopg-pool", marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pyarrow", marker = "extra == 'dev'" },
     { name = "pydantic", marker = "extra == 'ci'", specifier = ">=2.0" },
     { name = "pydantic", marker = "extra == 'dev'", specifier = ">=2.0" },

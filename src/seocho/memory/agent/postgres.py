@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 import json
+import math
 from contextvars import ContextVar
 from contextlib import contextmanager, nullcontext
 from typing import Any, Iterator
@@ -15,17 +16,53 @@ from .working import Context
 class PostgresJournal:
     def __init__(self, dsn: str) -> None:
         self.dsn = dsn
+        self._pool: Any = None
         self._active: ContextVar[Any] = ContextVar("ontology_transaction", default=None)
         self.repo = PostgreSQLMemoryRepository(lambda: nullcontext(self.conn))
+
+    @classmethod
+    @contextmanager
+    def pooled(
+        cls, dsn: str, *, min_size: int = 1, max_size: int = 4, timeout: float = 30.0
+    ) -> Iterator[PostgresJournal]:
+        """Share a bounded pool for the lifetime of the calling service."""
+        if not dsn.strip():
+            raise ValueError("PostgreSQL DSN is required")
+        if min_size < 0 or max_size < 1 or min_size > max_size:
+            raise ValueError("pool sizes must satisfy 0 <= min_size <= max_size")
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("pool timeout must be positive and finite")
+        try:
+            from psycopg_pool import ConnectionPool
+        except ImportError as exc:
+            raise ImportError("Journal pooling requires the postgres extra") from exc
+
+        with ConnectionPool(
+            dsn,
+            min_size=min_size,
+            max_size=max_size,
+            timeout=timeout,
+            open=False,
+            check=ConnectionPool.check_connection,
+        ) as pool:
+            pool.wait(timeout=timeout)
+            journal = cls(dsn)
+            journal._pool = pool
+            yield journal
+
+    def _connect(self) -> Any:
+        if self._pool is not None:
+            return self._pool.connection()
+        import psycopg
+
+        return psycopg.connect(self.dsn)
 
     @property
     def conn(self) -> Any:
         return self._active.get()[1]
 
     def install(self) -> None:
-        import psycopg
-
-        with psycopg.connect(self.dsn) as conn:
+        with self._connect() as conn:
             conn.execute("CREATE SCHEMA IF NOT EXISTS seocho_ontology_agent")
             conn.execute("SET LOCAL search_path TO seocho_ontology_agent")
             for statement in postgres_memory_schema_statements():
@@ -39,9 +76,7 @@ class PostgresJournal:
                 raise PermissionError("Workspace mismatch")
             yield
             return
-        import psycopg
-
-        with psycopg.connect(self.dsn) as conn:
+        with self._connect() as conn:
             conn.execute("SET LOCAL search_path TO seocho_ontology_agent")
             conn.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s,42))", (ws,))
             token = self._active.set((ws, conn))
@@ -51,7 +86,7 @@ class PostgresJournal:
                 self._active.reset(token)
 
     def history(self, ws: str, key: str) -> tuple[MemoryRevision, ...]:
-        items = []
+        items: list[MemoryRevision] = []
         cutoff = None
         while True:
             rows = self.repo.read_history(

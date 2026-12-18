@@ -49,7 +49,7 @@ jobs:
       - name: Checkout seocho.blog site
         uses: actions/checkout@v4
         with:
-          repository: tteon/tteon.github.io
+          repository: tteon/seocho-docs
           path: seocho-blog
 
       - name: Setup Node

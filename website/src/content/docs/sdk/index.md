@@ -17,27 +17,26 @@ SEOCHO is strongest when you need more than generic memory:
 
 ## Install
 
-```bash
-uv pip install seocho
-```
+For a first run without a graph server or key, try the [offline demo](/docs/quickstart/).
 
-That thin install is for HTTP client mode.
+The live examples use a dedicated Neo4j or DozerDB server. Set `NEO4J_URI`
+(for example, `bolt://localhost:7687`), `NEO4J_USER`, `NEO4J_PASSWORD` and `MARA_API_KEY` in your
+environment. Indexing writes data and model calls can incur charges.
 
-For the local engine and embedded first-run path:
-
-```bash
-uv pip install "seocho[local]"
-```
-
-For repository development:
+From [SEOCHO main](https://github.com/tteon/seocho) in a POSIX shell, run
 
 ```bash
-uv sync --extra dev
+uv sync --locked --python 3.12 --extra local
+source .venv/bin/activate
 ```
+
+An application that only talks to a running SEOCHO service can use
+`uv pip install seocho` and `Seocho(base_url=...)` instead.
 
 ## Quick Example
 
 ```python
+import os
 from seocho import Seocho, Ontology, NodeDef, RelDef, Property
 
 ontology = Ontology(
@@ -51,14 +50,18 @@ ontology = Ontology(
     },
 )
 
-client = Seocho.local(ontology, llm="mara/MiniMax-M2.5")
-client.add("Marie Curie worked at the University of Paris.")
-
-print(client.ask("Where did Marie Curie work?"))
+client = Seocho.local(
+    ontology,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
+)
+try:
+    client.add("Marie Curie worked at the University of Paris.", database="neo4j")
+    print(client.ask("Where did Marie Curie work?", database="neo4j"))
+finally:
+    client.close()
 ```
-
-`Seocho.local(...)` is the lightest useful path. Pass a Bolt graph store later
-when you want the production Neo4j or DozerDB backend.
 
 If you want the product rationale first, read [/docs/why_seocho/](/docs/why_seocho/).
 

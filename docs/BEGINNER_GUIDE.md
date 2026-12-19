@@ -34,16 +34,26 @@ data + ontology + optional YAML design
 
 ## 2. How The Architecture Maps To Your Code
 
-Most users should start with the public `Seocho` facade:
+The [offline demo](../QUICKSTART.md) needs no provider or graph server.
+For the following live call, complete [setup](#4-install) first. Supply
+a `schema.jsonld` that describes acquisitions and a test database named
+`neo4j`. For an inline schema, start with [section 5](#5-first-local-run).
 
 ```python
+import os
 from seocho import Ontology, Seocho
 
 ontology = Ontology.from_jsonld("schema.jsonld")
-client = Seocho.local(ontology, llm="openai/gpt-4o-mini")
+client = Seocho.local(
+    ontology,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
+    llm="openai/gpt-4o-mini",
+)
 
-client.add("ACME acquired Beta in 2024.", database="financekg")
-answer = client.ask("Who did ACME acquire?", database="financekg")
+client.add("ACME acquired Beta in 2024.", database="neo4j")
+answer = client.ask("Who did ACME acquire?", database="neo4j")
 ```
 
 That small script crosses five architecture layers:
@@ -73,7 +83,7 @@ from seocho.index.ingestion_facade import IngestRequest
 request = IngestRequest(
     content="ACME acquired Beta in 2024.",
     workspace_id="finance-dev",
-    database="financekg",
+    database="neo4j",
     category="filing",
     metadata={"source": "tutorial"},
 )
@@ -87,7 +97,7 @@ from seocho.query.query_proxy import QueryRequest
 request = QueryRequest(
     cypher="MATCH (c:Company)-[:ACQUIRED]->(t:Company) RETURN c, t",
     workspace_id="finance-dev",
-    database="financekg",
+    database="neo4j",
     ontology_profile="finance-core",
 )
 ```
@@ -100,7 +110,7 @@ from seocho.events import DomainEvent
 event = DomainEvent(
     kind="query.succeeded",
     workspace_id="finance-dev",
-    payload={"database": "financekg", "result_count": 1},
+    payload={"database": "neo4j", "result_count": 1},
 )
 ```
 
@@ -112,30 +122,32 @@ internal seams.
 
 | Path | Use when | Requirement |
 |---|---|---|
-| Embedded local SDK | You want the fastest learning loop | `uv pip install "seocho[local]"` and an LLM key |
+| Offline demo | Try reviewed reports | Git and uv |
+| Local SDK | Run the live engine in Python | graph server and provider key |
 | Local platform stack | You want UI, API docs, and DozerDB together | `make setup-env && make up` |
 | Remote HTTP client | Someone else is running SEOCHO | `uv pip install seocho` and `base_url` |
 
-Start with embedded local SDK unless you explicitly need the UI or HTTP APIs.
-
 ## 4. Install
 
-```bash
-uv pip install "seocho[local]"
-```
-
-Set one provider key. OpenAI is the default path:
+From a [SEOCHO main checkout](https://github.com/tteon/seocho), install
+the SDK and activate the environment in a POSIX shell.
 
 ```bash
-export OPENAI_API_KEY=...
+uv sync --locked --python 3.12 --extra local
+source .venv/bin/activate
 ```
 
-Provider presets also support OpenAI-compatible APIs such as DeepSeek, Kimi,
-Grok/xAI, and Qwen when the matching environment variable is present.
+`Seocho.local` runs the engine in your Python process. It requires a
+dedicated Neo4j or DozerDB instance. Set `NEO4J_URI` (for example, `bolt://localhost:7687`),
+`NEO4J_USER`, `NEO4J_PASSWORD` and `OPENAI_API_KEY` in your environment.
+Indexing writes to the graph and model calls can incur charges.
+These examples select OpenAI explicitly and use the `neo4j` database on
+a disposable instance. Change all database references together if needed.
 
 ## 5. First Local Run
 
 ```python
+import os
 from seocho import NodeDef, Ontology, P, RelDef, Seocho
 
 ontology = Ontology(
@@ -151,29 +163,33 @@ ontology = Ontology(
 
 client = Seocho.local(
     ontology,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
     workspace_id="beginner",
 )
 
 client.add(
     "Acme builds RadarBox, a product for monitoring supply chain risk.",
-    database="beginnerkg",
+    database="neo4j",
 )
 
 answer = client.ask(
     "What product does Acme build?",
-    database="beginnerkg",
+    database="neo4j",
     reasoning_mode=True,
     repair_budget=1,
 )
 
 print(answer)
+client.close()
 ```
 
 What happened:
 
 - `Ontology(...)` defined the graph contract.
-- `Seocho.local(...)` created a local SDK client with embedded LadybugDB.
+- `Seocho.local(...)` connected the SDK to the configured graph via Bolt.
 - `add(...)` extracted ontology-shaped graph records.
 - `ask(...)` generated and executed ontology-aware graph retrieval.
 
@@ -182,12 +198,16 @@ What happened:
 Most real teams should keep the ontology in version control.
 
 ```python
+import os
 from seocho import Ontology, Seocho
 
 ontology = Ontology.from_jsonld("schema.jsonld")
 
 client = Seocho.local(
     ontology,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
     workspace_id="finance-dev",
 )
@@ -205,6 +225,7 @@ Indexing design YAML lets a user declare how graph-model-specific ingestion
 should behave.
 
 ```python
+import os
 from seocho import Ontology, Seocho
 
 ontology = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
@@ -212,13 +233,16 @@ ontology = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
 client = Seocho.from_indexing_design(
     "examples/indexing_designs/lpg_finance_provenance.yaml",
     ontology=ontology,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
     workspace_id="finance-dev",
 )
 
 client.add(
     "Cboe Data and Access Solutions revenue increased from 427.7 million to 539.2 million.",
-    database="financekg",
+    database="neo4j",
     metadata={"source": "tutorial"},
 )
 ```
@@ -231,7 +255,7 @@ Important YAML fields:
 | Field | Meaning |
 |---|---|
 | `graph_model` | `lpg`, `rdf`, or `hybrid` |
-| `storage_target` | `ladybug`, `neo4j`, or `dozerdb` |
+| `storage_target` | `neo4j` or `dozerdb` |
 | `ontology.profile` | stable ontology binding name |
 | `ingestion.extraction_strategy` | extraction behavior hint |
 | `materialization.provenance_mode` | how much source metadata to preserve |
@@ -243,6 +267,7 @@ Agent design YAML lets a user declare an agent pattern while keeping ontology
 binding explicit.
 
 ```python
+import os
 from seocho import Ontology, Seocho
 
 ontology = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
@@ -250,13 +275,16 @@ ontology = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
 client = Seocho.from_agent_design(
     "examples/agent_designs/planning_multi_agent_finance.yaml",
     ontology=ontology,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
     workspace_id="finance-dev",
 )
 
 answer = client.ask(
     "What changed in the company's revenue trend?",
-    database="financekg",
+    database="neo4j",
     reasoning_mode=True,
     repair_budget=2,
 )
@@ -276,7 +304,7 @@ Supported beginner-facing agent patterns:
 |---|---|---|
 | `workspace_id` | local and runtime | tenant or project scope |
 | `llm` | local SDK | provider/model, e.g. `openai/gpt-4o-mini` |
-| `graph` | local SDK | omit for embedded LadybugDB, pass Bolt URI for Neo4j/DozerDB |
+| `graph` | local SDK | required Bolt URI for Neo4j or DozerDB |
 | `database` | `add()` / `ask()` | target graph database or local graph namespace |
 | `metadata` | `add()` | source, provenance, tags, design defaults |
 | `reasoning_mode` | `ask()` / semantic runtime | bounded query repair |

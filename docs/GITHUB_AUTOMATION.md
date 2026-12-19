@@ -150,6 +150,9 @@ comment is not a successful review, regardless of the CI result.
 
 ### Python implementation checks
 
+Basic CI binds the documented `Seocho.local` examples to its Python signature
+without opening a graph connection or sending a model request.
+
 Basic CI runs product-wide Ruff `E9,F` checks over `src/seocho`, `runtime` and
 `extraction`, excluding test directories and notebooks from this additional gate.
 Public re-exports must be explicit. The gate includes execution-result JSON,

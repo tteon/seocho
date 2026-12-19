@@ -10,10 +10,14 @@ every turn also makes each report depend on another interpretation.
 
 ## Decision
 
-Use an opt-in host API with three mutually exclusive inputs. An explicit
-plan goes straight to SQL. A saved reference goes through a current
+Use an opt-in host API with four mutually exclusive inputs. An explicit
+plan goes straight to SQL. Column lookup requires a unique path for
+each unbound occurrence. Never select the shortest path on a tie or
+let a dimension implicitly bind a filter. A saved reference goes through a current
 ontology receipt and compiles again. A bounded menu may use one model
-choice. The host supplies an independent output contract on every path.
+choice, either as text or as a named function with a validated index.
+The host supplies required filters and an independent output contract
+on every path.
 
 Keep typed filters in the host's private store and the plan digest in
 the existing memory journal and graph projection. A separate reviewer

@@ -11,6 +11,8 @@ to reconstruct the first query.
 - [x] Inspect the current SDK, role compiler and memory receipts.
 - [x] Exercise scoped approvals, explicit edits and bounded execution.
 - [x] Test the provider boundary and record limits.
+- [x] Bind dimensions and filters independently with bounded discovery.
+- [x] Enforce required filters and validate named function choices.
 
 ## Surprises & Discoveries
 

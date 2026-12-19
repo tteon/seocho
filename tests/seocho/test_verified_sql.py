@@ -1,6 +1,8 @@
 """Independent host output contracts and scoped, reviewed follow-ups."""
 
+import json
 import sqlite3
+from typing import Any
 from collections.abc import Iterator
 from dataclasses import replace
 
@@ -15,6 +17,8 @@ from seocho.memory.agent import (
 )
 from seocho.memory.agent.types import now
 from seocho.ontology import NodeDef, Ontology, P, RelDef
+from seocho.semantic_layer.report_paths import Column, Lookup, resolve
+from seocho.semantic_layer.tool_routing import next_action, named_choice
 from seocho.semantic_layer.role_sql import Catalog, Clarify, Edge, Field, Sum
 from seocho.semantic_layer.sql_handoff import DRAFT, REVIEW, RULE, Handoff, Reviewed
 from seocho.semantic_layer.sql_router import (
@@ -23,6 +27,7 @@ from seocho.semantic_layer.sql_router import (
     Menu,
     Router,
     Selector,
+    ToolSelector,
     Usage,
 )
 from seocho.semantic_layer.verified_sql import (
@@ -444,3 +449,284 @@ def test_menu_separates_current_request_from_history(
     router = Router(policy, selector=Selector(lambda _: 99, select))
     result = router.run(READER, db, dataset, OUTPUT, menu=request, budget=CAP)
     assert result.rows == (("east", 30),) and result.choice_index == 1
+
+
+LOOKUP = Lookup(
+    "v1",
+    (Column("customers", "region"),),
+    (
+        (Column("sales", "year"), 2024),
+        (Column("customers", "segment", ("buyer",)), "small"),
+    ),
+    "revenue",
+    "USD",
+)
+
+
+def test_paths_need_roles_for_each_reference(
+    db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    router = Router(policy)
+    with pytest.raises(Clarify, match="ambiguous"):
+        router.run(READER, db, dataset, OUTPUT, lookup=LOOKUP)
+    explicit = replace(LOOKUP, fields=(Column("customers", "region", ("buyer",)),))
+    result = router.run(READER, db, dataset, OUTPUT, lookup=explicit)
+    assert result.effective_plan == PLAN and result.route == "role_sql"
+    assert result.usage == Usage()
+    assert result.rows == router.run(READER, db, dataset, OUTPUT, plan=PLAN).rows
+    with pytest.raises(Clarify, match="ambiguous"):
+        resolve(
+            dataset,
+            replace(explicit, filters=((Column("customers", "segment"), "small"),)),
+        )
+    with pytest.raises(Clarify, match="one route"):
+        router.run(READER, db, dataset, OUTPUT, lookup=explicit, plan=PLAN)
+    with pytest.raises(Clarify, match="stale"):
+        resolve(dataset, replace(explicit, version="v2"))
+    with pytest.raises(Clarify, match="missing"):
+        resolve(dataset, replace(explicit, fields=(Column("unknown", "name"),)))
+    with pytest.raises(Clarify, match="approved"):
+        resolve(
+            dataset,
+            replace(explicit, fields=(Column("customers", "region", ("fake",)),)),
+        )
+
+
+def test_discovery_includes_longer_paths_and_skips_cycles(dataset: Dataset) -> None:
+    def graph(extra: dict[str, Edge]) -> Dataset:
+        edges = {"buyer": dataset.catalog.edges["buyer"], **extra}
+        return replace(dataset, catalog=replace(dataset.catalog, edges=edges))
+
+    assert resolve(graph({"loop": Edge("sales", "id", "sales", "id")}), LOOKUP) == PLAN
+    with pytest.raises(Clarify, match="ambiguous"):
+        resolve(
+            graph(
+                {
+                    "via": Edge("sales", "seller", "users", "id"),
+                    "other": Edge("users", "id", "customers", "id"),
+                }
+            ),
+            LOOKUP,
+        )
+    with pytest.raises(Clarify, match="incomplete"):
+        resolve(
+            graph(
+                {
+                    f"r{i}": Edge(f"t{i - 1}" if i else "sales", "id", f"t{i}", "id")
+                    for i in range(9)
+                }
+            ),
+            LOOKUP,
+        )
+    with pytest.raises(Clarify, match="budget"):
+        resolve(
+            graph({f"r{i}": Edge("sales", "id", f"t{i}", "id") for i in range(4096)}),
+            LOOKUP,
+        )
+
+
+def test_required_filter_must_survive_all_routes(
+    db: sqlite3.Connection, dataset: Dataset, handoff: Handoff, key: str
+) -> None:
+    router = Router(
+        policy,
+        handoff,
+        ToolSelector(lambda _: 1, lambda _: pytest.fail("unexpected model call")),
+    )
+    for kwargs in (
+        dict(plan=replace(PLAN, filters=PLAN.filters[:1])),
+        dict(previous=key, changes=(Change("segment", "small", None),)),
+        dict(
+            lookup=replace(
+                LOOKUP,
+                fields=(Column("customers", "region", ("buyer",)),),
+                filters=LOOKUP.filters[:1],
+            )
+        ),
+        dict(
+            menu=replace(
+                CHOICE,
+                options=(
+                    ("first", PLAN),
+                    ("second", replace(NEXT, filters=NEXT.filters[:1])),
+                ),
+            )
+        ),
+    ):
+        with pytest.raises(Clarify, match="missing required"):
+            router.run(
+                READER,
+                db,
+                dataset,
+                OUTPUT,
+                budget=CAP,
+                required_filters=("segment",),
+                **kwargs,
+            )
+
+
+def tool_response(args: str = '{"choice":1}') -> dict[str, Any]:
+    call = {
+        "id": "t",
+        "type": "function",
+        "function": {"name": "choose_report", "arguments": args},
+    }
+    return {
+        "choices": [
+            {
+                "finish_reason": "tool_calls",
+                "message": {"role": "assistant", "tool_calls": [call]},
+            }
+        ],
+        "usage": {"prompt_tokens": 140, "completion_tokens": 7},
+    }
+
+
+def test_only_labels_go_to_tool(db: sqlite3.Connection, dataset: Dataset) -> None:
+    def answer(request: dict[str, Any]) -> dict[str, Any]:
+        assert request["tool_choice"] == named_choice("choose_report")
+        assert request["max_tokens"] == 10
+        params = request["tools"][0]["function"]["parameters"]
+        assert params["properties"]["choice"]["enum"] == [-1, 0, 1]
+        assert params["additionalProperties"] is False
+        assert json.loads(request["messages"][1]["content"]) == dict(
+            question=CHOICE.question,
+            options=["2024", "2025"],
+            previous_question="year 2024",
+        )
+        return tool_response()
+
+    r = Router(policy, selector=ToolSelector(lambda _: 150, answer))
+    report = r.run(
+        READER,
+        db,
+        dataset,
+        OUTPUT,
+        menu=replace(CHOICE, previous_question="year 2024"),
+        budget=CAP,
+    )
+    assert report.usage == Usage(model_calls=1, input_tokens=140, output_tokens=7)
+    assert report.effective_plan == NEXT and report.rows == (("east", 30),)
+    with pytest.raises(Clarify, match="input budget"):
+        r.run(
+            READER,
+            db,
+            dataset,
+            OUTPUT,
+            menu=CHOICE,
+            budget=replace(CAP, input_tokens=149),
+        )
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        '{"choice":true}',
+        '{"choice":1.0}',
+        '{"choice":-1}',
+        '{"choice":2}',
+        '{"choice":"1"}',
+        '{"choice":0,"choice":1}',
+        '{"choice":1,"sql":"x"}',
+        "[]",
+        "bad",
+    ],
+)
+def test_tool_arguments_are_strict(
+    args: str, db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    meter = Usage()
+    router = Router(
+        policy, selector=ToolSelector(lambda _: 150, lambda _: tool_response(args))
+    )
+    with pytest.raises(Clarify):
+        router.run(READER, db, dataset, OUTPUT, menu=CHOICE, budget=CAP, usage=meter)
+    assert meter == Usage(model_calls=1, input_tokens=140, output_tokens=7)
+
+
+@pytest.mark.parametrize("bad", [None, False, True, "10", 1.5, 0, -1])
+def test_bad_usage_is_never_reported_as_valid(
+    db: sqlite3.Connection, dataset: Dataset, bad: object
+) -> None:
+    reply = tool_response()
+    reply["usage"]["prompt_tokens"] = bad
+    meter = Usage()
+    selector = ToolSelector(lambda _: 150, lambda _: reply)
+    with pytest.raises(Clarify, match="provider accounting"):
+        Router(policy, selector=selector).run(
+            READER, db, dataset, OUTPUT, menu=CHOICE, budget=CAP, usage=meter
+        )
+    assert meter == Usage(model_calls=1, input_tokens=None, output_tokens=None)
+
+
+def test_no_fallback_for_bad_responses_or_lost_access(
+    db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    for case in (
+        "name",
+        "multiple",
+        "truncated",
+        "empty",
+        "missing_usage",
+        "overrun",
+        "revoked",
+    ):
+        reply = tool_response()
+        item = reply["choices"][0]
+        calls = item["message"]["tool_calls"]
+        if case == "name":
+            calls[0]["function"]["name"] = "submit"
+        if case == "multiple":
+            calls.extend(calls)
+        if case == "truncated":
+            item["finish_reason"] = "length"
+        if case == "empty":
+            reply["choices"] = []
+        if case == "missing_usage":
+            del reply["usage"]
+        if case == "overrun":
+            reply["usage"]["completion_tokens"] = 11
+        meter = Usage()
+
+        def access(scope: Scope) -> Access:
+            if meter.model_calls and case == "revoked":
+                raise PermissionError
+            return policy(scope)
+
+        router = Router(access, selector=ToolSelector(lambda _: 150, lambda _: reply))
+        with pytest.raises(PermissionError if case == "revoked" else Clarify):
+            router.run(
+                READER, db, dataset, OUTPUT, menu=CHOICE, budget=CAP, usage=meter
+            )
+        assert meter.model_calls == 1
+
+
+@pytest.mark.parametrize(
+    "turns,tools,ask,submit,need,draft,want",
+    [
+        (0, 1, True, True, False, True, "stop"),
+        (4, 0, True, True, True, False, "stop"),
+        (4, 2, True, True, True, True, "ask_user"),
+        (1, 4, True, True, True, True, "stop"),
+        (2, 4, False, True, True, True, "stop"),
+        (1, 3, False, True, False, False, "submit"),
+        (5, 3, True, True, False, True, "submit"),
+        (2, 4, False, True, False, False, "auto"),
+        (5, 1, True, False, False, True, "stop"),
+        (3, 4, True, False, False, True, "auto"),
+    ],
+)
+def test_schedule(
+    turns: int, tools: int, ask: bool, submit: bool, need: bool, draft: bool, want: str
+) -> None:
+    assert (
+        next_action(
+            turns_left=turns,
+            tools_left=tools,
+            can_ask=ask,
+            can_submit=submit,
+            needs_clarification=need,
+            has_draft=draft,
+        )
+        == want
+    )

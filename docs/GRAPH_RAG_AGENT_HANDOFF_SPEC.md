@@ -391,6 +391,7 @@ specified output names and types. The host picks exactly one input.
 | Request | Work done | Model calls | Logical receipt checks |
 | --- | --- | ---: | ---: |
 | `plan` | Compile an explicit host plan | 0 | 0 |
+| `lookup` | Resolve each column through its own relationship path | 0 | 0 |
 | `previous` with optional `changes` | Read, verify, compile, execute and recheck | 0 | 2 |
 | `menu` | Validate 2–8 alternatives and request one index | At most 1 | 0 |
 
@@ -398,6 +399,21 @@ This is a typed interface. The host resolves intent, approves every plan
 and edit, and provides the output independently of model suggestions.
 Never downgrade a failed reference to a direct plan. Never accept plans,
 catalogs, SQL, receipts or credentials from untrusted clients.
+
+### Bind a column to a role
+
+Use `report_paths.Lookup` only with a trusted, versioned dataset. For
+example, `Column("customers", "region", ("buyer",))` pins buyer region.
+Bind the segment filter separately. Leaving a path unspecified requires a
+unique directed simple path from the fact table, even if an alternative
+is longer. A literal empty path specifies the fact itself. Discovery
+stops on ambiguity, an incomplete search beyond eight edges or more than
+4,096 edge examinations per lookup. Explicit routes still need an exact
+catalog field and the compiler checks the keys.
+
+Pass `required_filters=("year", "segment")` to require both names on
+each candidate and on a revised plan. The host authorizes filter values
+and the database enforces access restrictions.
 
 ### Publish and reuse
 
@@ -430,6 +446,22 @@ checked again on return. Inspect `choice_index` against the original
 menu. A well-formed index can still express the wrong choice. Use a
 fresh `Usage` object to inspect failed attempts. Ask for clarification
 on ambiguity, invalid bindings, a stale receipt or an exceeded budget.
+
+For named Chat Completions calls, supply `ToolSelector(count, complete)`
+in place of the plain text adapter. Both callbacks receive the request
+including the tool schema. The model chooses an index via `choose_report`.
+Return the provider response with one completed call and positive integer
+usage counts. The router rejects duplicate argument keys, extra fields,
+invalid indices, multiple calls, truncation and missing usage. An abstention
+of `-1` requests clarification. Missing or invalid counts stay unknown in
+the meter. The model never supplies SQL or changes the plan.
+
+Interactive hosts can opt into `tool_routing.next_action` separately.
+Pass the remaining call and turn budgets including this step. Derive
+availability from the tools offered now, the wallet and submission rules.
+The helper may suggest asking, reserving a submission, letting the model
+choose or stopping. Validate the returned call and its arguments in the
+host. The helper does not run tools or establish that an answer is correct.
 
 SQLite requires a transaction with `query_only` enabled on `main`.
 PostgreSQL requires a read-only repeatable-read or serializable

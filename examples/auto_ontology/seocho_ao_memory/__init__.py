@@ -4,8 +4,17 @@ from __future__ import annotations
 import re
 from typing import Callable, Any
 from dataclasses import dataclass
-from seocho.memory.agent import MetricRequest, MetricResult
-from seocho.memory.agent.types import digest, text
+
+try:
+    from seocho.memory.agent import MetricRequest, MetricResult
+    from seocho.memory.agent.types import digest, text
+except ModuleNotFoundError as exc:
+    if exc.name not in {"seocho", "seocho.memory", "seocho.memory.agent"}:
+        raise
+    raise ImportError(
+        "Install both packages from the same SEOCHO checkout with "
+        "'uv pip install . ./examples/auto_ontology' at the repository root."
+    ) from exc
 
 
 @dataclass(frozen=True)
@@ -61,6 +70,9 @@ class AutoOntologyMetrics:
             "current",
         ):
             raise PermissionError("Unapproved aggregate")
+        # AO permits a current attribute to have no expression.
+        if not isinstance(a.expression, str):
+            raise PermissionError("Unsupported aggregate")
         match = re.fullmatch(
             r"(sum|count)\(([A-Za-z_][A-Za-z0-9_]*)\)", a.expression, re.I | re.ASCII
         )
@@ -77,6 +89,9 @@ class AutoOntologyMetrics:
     def evaluate(self, request: MetricRequest) -> MetricResult | None:
         sql, revision = self._compile(request)
         with self.connect(request.scope) as conn:
+            # The transaction-local settings must cover the aggregate too.
+            if getattr(conn, "autocommit", None) is not False:
+                raise PermissionError("A transactional connection is required")
             conn.execute("SET TRANSACTION READ ONLY")
             conn.execute("SET LOCAL statement_timeout = '5s'")
             row = conn.execute(

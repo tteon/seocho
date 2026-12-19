@@ -1,5 +1,10 @@
 # Decision Log
 
+## 2026-12-19
+
+- [Proposed] [ADR-0244](ADR-0244-role-sql.md)
+  - share relationship prefixes and preserve fact identity in an optional SQLite metric
+
 ## 2026-12-18
 
 - [Proposed] [ADR-0242](ADR-0242-ontology-agent-runtime.md)

@@ -1,0 +1,253 @@
+"""Compile approved role paths and group integer measures by fact identity."""
+
+import json
+import re
+import sqlite3
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager
+from dataclasses import dataclass
+from typing import Literal
+
+from seocho.memory.agent.types import MetricRequest, MetricResult, text
+
+
+class Clarify(ValueError):
+    """A binding, version or grain needs review before dispatch."""
+
+
+def ident(value: str) -> str:
+    if not isinstance(value, str) or not re.fullmatch("[a-z_][a-z0-9_]*", value):
+        raise Clarify("identifier outside the catalog grammar")
+    return '"' + value + '"'
+
+
+@dataclass(frozen=True)
+class Edge:
+    source: str
+    key: str
+    target: str
+    ref: str
+
+
+@dataclass(frozen=True)
+class Field:
+    table: str
+    column: str
+    role: tuple[str, ...]
+    kind: Literal["TEXT", "INTEGER"]
+    evidence: str
+
+
+@dataclass(frozen=True)
+class Sum:
+    table: str
+    key: str
+    column: str
+    unit: str
+    evidence: str
+
+
+@dataclass(frozen=True)
+class Catalog:
+    version: str
+    edges: Mapping[str, Edge]
+    fields: Mapping[str, Field]
+    sums: Mapping[str, Sum]
+
+
+@dataclass(frozen=True)
+class GroupSum:
+    version: str
+    metric: str
+    unit: str
+    dimension: str
+    predicate: str
+    value: str | int
+
+    @classmethod
+    def from_mapping(cls, data: Mapping[str, object]) -> "GroupSum":
+        keys = ("version", "metric", "unit", "dimension", "predicate")
+        if set(data) != {*keys, "value"}:
+            raise Clarify("expected exactly six plan fields")
+        names = [data[key] for key in keys]
+        if any(type(name) is not str or not name.strip() for name in names):
+            raise Clarify("missing semantic name")
+        value = data["value"]
+        if type(value) not in (str, int):
+            raise Clarify("expected text or integer")
+        return cls(*names, value)
+
+
+@dataclass(frozen=True)
+class Compiled:
+    sql: str
+    args: tuple[str | int]
+    paths: tuple[tuple[str, ...], ...]
+
+
+def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compiled:
+    """Trusted immutable catalog and caller-scoped DB. One equality predicate."""
+    if not cat.version or cat.version != plan.version:
+        raise Clarify("stale catalog")
+    try:
+        metric = cat.sums[plan.metric]
+        dim = cat.fields[plan.dimension]
+        cond = cat.fields[plan.predicate]
+    except KeyError as exc:
+        raise Clarify("unknown semantic binding") from exc
+    if (
+        not all(f.evidence for f in (metric, dim, cond))
+        or not metric.unit
+        or metric.unit != plan.unit
+    ):
+        raise Clarify("missing provenance or incorrect unit")
+    if type(plan.value) is not {"TEXT": str, "INTEGER": int}.get(cond.kind):
+        raise Clarify("predicate type")
+    if isinstance(plan.value, int) and not -(2**63) <= plan.value < 2**63:
+        raise Clarify("integer outside SQLite range")
+    schemas: dict[str, dict[str, tuple[str, int]]] = {}
+
+    def sqltype(table: str, col: str) -> str:
+        if table not in schemas:
+            schemas[table] = {
+                row[1]: (row[2].upper(), row[5])
+                for row in db.execute(f"PRAGMA main.table_info({ident(table)})")
+            }
+        if col not in schemas[table]:
+            raise Clarify("unbound column")
+        return schemas[table][col][0]
+
+    base = metric.table
+    if sqltype(base, metric.column) != "INTEGER":
+        raise Clarify("expected integral measure")
+    sqltype(base, metric.key)
+    if [n for n, (_, pk) in schemas[base].items() if pk] != [metric.key]:
+        raise Clarify("requires a single declared primary key")
+    if db.execute(
+        f"SELECT 1 FROM main.{ident(base)} WHERE {ident(metric.key)} IS NULL LIMIT 1"
+    ).fetchone():
+        raise Clarify("null grain")
+    if db.execute(
+        f"SELECT 1 FROM main.{ident(base)} WHERE typeof({ident(metric.column)}) <> 'integer' LIMIT 1"
+    ).fetchone():
+        raise Clarify("non-integral or null measure")
+    # Only identical role prefixes reuse aliases. Preserve co-occurrence before dedup.
+    nodes: dict[tuple[str, ...], tuple[str, str]] = {(): ("a0", base)}
+    joins = []
+
+    def bind(field: Field) -> str:
+        path: tuple[str, ...] = ()
+        if len(field.role) > 8:
+            raise Clarify("path too long")
+        seen = {base}
+        for role in field.role:
+            edge = cat.edges.get(role)
+            alias, table = nodes[path]
+            if not edge or edge.source != table or edge.target in seen:
+                raise Clarify("invalid role chain")
+            seen.add(edge.target)
+            path += (role,)
+            if path in nodes:
+                continue
+            if sqltype(table, edge.key) not in ("TEXT", "INTEGER") or sqltype(
+                table, edge.key
+            ) != sqltype(edge.target, edge.ref):
+                raise Clarify("join type")
+            nxt = f"a{len(nodes)}"
+            nodes[path] = (nxt, edge.target)
+            joins.append(
+                f"LEFT JOIN main.{ident(edge.target)} AS {nxt} ON "
+                f"{alias}.{ident(edge.key)} = {nxt}.{ident(edge.ref)}"
+            )
+        alias, table = nodes[path]
+        if (
+            table != field.table
+            or field.kind not in ("TEXT", "INTEGER")
+            or sqltype(table, field.column) != field.kind
+        ):
+            raise Clarify("unresolved role or wrong field type")
+        return f"{alias}.{ident(field.column)}"
+
+    group, where = bind(dim), bind(cond)
+    sql = (
+        f"WITH facts AS (SELECT DISTINCT a0.{ident(metric.key)} AS fact_id, "
+        f"{group} AS dimension, a0.{ident(metric.column)} AS amount "
+        f"FROM main.{ident(base)} AS a0 "
+        + " ".join(joins)
+        + f" WHERE {where} = ?) SELECT dimension, SUM(amount) AS total "
+        "FROM facts GROUP BY dimension ORDER BY dimension"
+    )
+    args = (plan.value,)
+    db.execute("EXPLAIN QUERY PLAN " + sql, args).fetchall()
+    return Compiled(sql, args, tuple(nodes)[1:])
+
+
+@dataclass(frozen=True)
+class RoleMetric:
+    """One approved route. The host supplies a stable, authorized read snapshot."""
+
+    catalog: Catalog
+    metric: str
+    dimension: str
+    predicate: str
+    workspace: str
+    relation: str
+    anchor: str
+    pin: str
+    source_id: str
+    snapshot: Callable[
+        [MetricRequest], AbstractContextManager[tuple[sqlite3.Connection, str]]
+    ]
+    latest: Callable[[MetricRequest], str]
+
+    def source(self, request: MetricRequest) -> str:
+        if not self.pin or (
+            request.scope.workspace_id,
+            request.pin,
+            request.metric,
+            request.relation,
+            request.anchor,
+        ) != (self.workspace, self.pin, self.metric, self.relation, self.anchor):
+            raise PermissionError("unapproved metric route")
+        return text(self.source_id)
+
+    def evaluate(self, request: MetricRequest) -> MetricResult | None:
+        source = self.source(request)
+        try:
+            cat = self.catalog
+            with self.snapshot(request) as (db, revision):
+                if db.execute("PRAGMA query_only").fetchone()[0] != 1:
+                    raise Clarify("read-only snapshot required")
+                metric = cat.sums[self.metric]
+                plan = GroupSum(
+                    cat.version,
+                    self.metric,
+                    metric.unit,
+                    self.dimension,
+                    self.predicate,
+                    request.entity,
+                )
+                query = compile_sum(db, cat, plan)
+                rows = db.execute(query.sql, query.args).fetchmany(17)
+                if (
+                    not rows
+                    or len(rows) > 16
+                    or any(type(row[1]) is not int for row in rows)
+                ):
+                    return None
+                value = json.dumps([list(row) for row in rows], separators=(",", ":"))
+                evidence = " / ".join(
+                    (
+                        metric.evidence,
+                        cat.fields[self.dimension].evidence,
+                        cat.fields[self.predicate].evidence,
+                    )
+                )
+                return MetricResult(text(value), source, text(revision), text(evidence))
+        except (KeyError, ValueError, sqlite3.Error, TypeError):
+            return None
+
+    def current(self, request: MetricRequest, result: MetricResult) -> bool:
+        return result.source == self.source(request) and result.revision == self.latest(
+            request
+        )

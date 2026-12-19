@@ -18,7 +18,7 @@ from seocho import cli
 from seocho.cli import COMMAND_GROUPS, CommandGroup, LOCAL_COMMANDS, build_parser, register_group
 
 EXPECTED_COMMANDS = {
-    "add", "get", "search", "chat", "ask", "delete", "graphs", "doctor",
+    "demo", "add", "get", "search", "chat", "ask", "delete", "graphs", "doctor",
     "serve", "stop", "artifacts", "connect", "connectors", "new", "init",
     "index", "local-ask", "status", "compare", "experiment", "bundle",
     "ontology", "serve-http", "run", "sweep", "runs", "traces",
@@ -215,3 +215,21 @@ def test_empty_results_distinguish_search_graphs_and_traces(
                 "No configured graph targets found.",
                 "No matching trace spans found.",
             ]
+
+
+def test_demo_runs_without_a_project_or_remote_client(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    def unexpected(*args: object, **kwargs: object) -> None:
+        pytest.fail("offline demo attempted to initialize a client")
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(cli, "Seocho", unexpected)
+    monkeypatch.setattr("seocho.tracing.configure_tracing_from_env", unexpected)
+    assert cli.main(["demo"]) == 0
+    output = capsys.readouterr().out
+    assert "2024  east  200 USD  sql" in output
+    assert "2025  east  30 USD  memory_sql_revised" in output
+    assert "2 receipt checks, 0 model calls" in output
+    assert "withdrawn" in output and "withheld" in output
+    assert not list(tmp_path.iterdir())

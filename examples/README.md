@@ -9,6 +9,8 @@ tracked repository until they are promoted into one of the current paths below.
 
 | Path | Use it for |
 |------|------------|
+| [`verified_report.py`](verified_report.py) | Start with `uv run --locked --python 3.12 seocho demo` from the main checkout. Then inspect the SQL calls and usage. |
+| [`auto_ontology/`](auto_ontology/README.md) | Check Ossie conversion paths or plug a reviewed PostgreSQL metric into an agent. Both integrations are optional. |
 | [`agent_memory/receipt.py`](agent_memory/receipt.py) | Follow an officer correction through a stale graph and inspect its source. Runs offline. |
 | [`run/`](run/) | Config-driven `seocho run` and `seocho sweep` examples. Start here for a CLI-first end-to-end flow. |
 | [`connectors/`](connectors/) | Starting point for external-source materialization, custom connector records, and recommended next connectors. |

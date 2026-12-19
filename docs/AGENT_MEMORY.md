@@ -116,7 +116,10 @@ agent needs an explicit mapping from those definitions to ontology concepts.
 For example, a customer can pay for someone else's order. Check the payer
 role and aggregation grain before treating a payment total as evidence.
 Keep SQL validation on the SQL side and Cypher validation in the graph
-engine. This proposal does not ship a built-in Auto Ontology connector.
+engine. The [Auto Ontology examples](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md)
+show two optional host integrations. The import audit reads metadata. The
+separate metric adapter implements `MetricPlugin` for `OntologyAgent`.
+The SDK does not register a plugin inside Auto Ontology.
 
 ## Evaluation
 
@@ -129,7 +132,10 @@ See the [Graph-RAG handoff](GRAPH_RAG_AGENT_HANDOFF_SPEC.md) and
 
 ## Remembering the ontology
 
-Run `python examples/agent_memory/ontology_demo.py` with the package installed.
+From the SEOCHO main checkout, run
+`uv run --locked --python 3.12 python -m examples.agent_memory.ontology_demo`.
+The examples and the `runtime/` deployment shell live in the repository.
+The SDK wheel alone cannot start the server or issue its tokens.
 The example asks who leads Acme before and after a reviewer changes the meaning
 of CEO_OF. The second lookup returns `needs_revalidation`. An earlier `known_at`
 sequence still explains the old answer, subject to current access and archives.

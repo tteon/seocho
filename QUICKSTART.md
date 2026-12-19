@@ -1,35 +1,57 @@
 # SEOCHO Quickstart
 
-Start with the generated company project. You can verify the local setup
-before configuring any live service. From a source checkout, try the
-[offline memory example](https://github.com/tteon/seocho/blob/main/examples/agent_memory/receipt.py)
-with `uv run --locked --python 3.12 python examples/agent_memory/receipt.py`.
-It shows how an application can withhold an answer until a correction reaches
-the graph. The example uses fixed input and requires no service.
+## First run from source
 
-For a reviewed definition and a correction, run
-`uv run --locked --python 3.12 python -m examples.agent_memory.ontology_demo`.
-The [client example](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md#using-the-client) uses the same
-schema with `add(fact=...)` and `ask(evidence=...)`.
+Use the main branch for the current CLI, `seocho.memory.agent` and the
+Auto Ontology examples. The published PyPI 0.6.0 wheel lacks these
+additions. Use the source instructions below for the development build.
+
+```bash
+git clone --depth 1 --branch main https://github.com/tteon/seocho.git
+cd seocho
+uv run --locked --python 3.12 seocho demo
+```
+
+After installation the demo runs offline. Three scripted roles use an
+in-memory journal, graph and SQLite database. Look for `east  200 USD`
+in 2024, `east  30 USD` in 2025 and finally `answer withheld` after the
+reviewer withdraws approval. Nothing persists after the process exits.
+
+From the same directory, choose an example.
+
+| Goal | Command |
+|---|---|
+| Inspect the SQL routes and model usage | `uv run --locked --python 3.12 python examples/verified_report.py` |
+| See a correction while the graph catches up | `uv run --locked --python 3.12 python examples/agent_memory/receipt.py` |
+| Change a definition and revalidate a fact | `uv run --locked --python 3.12 python -m examples.agent_memory.ontology_demo` |
+
+The [client example](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md#using-the-client)
+uses `add(fact=...)` and `ask(evidence=...)`. For an existing NVIDIA Auto
+Ontology project, follow the [optional integration guide](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md).
+Neither path requires the live document project below.
+
+If `demo` is unknown or `seocho.memory.agent` is missing, run
+`uv run --locked --python 3.12 seocho --version` from the checkout root.
+The development build starts at `0.7.0.dev0`. If you see `0.6.0`, check
+that you cloned the current `main` and are in its directory.
 
 ## 1. Install
 
-```bash
-uv venv --python 3.12
-source .venv/bin/activate
-uv pip install "seocho[local]"
-```
+For the document project, install the local engine in this checkout.
+The following shell commands assume a POSIX shell.
 
-From a source checkout, you can instead run `uv sync --locked --extra dev`
-and activate `.venv`. Use the installed `seocho` command for the steps below.
+```bash
+uv sync --locked --python 3.12 --extra local
+source .venv/bin/activate
+```
 
 ## 2. Create And Run A Project
 
 ### Inspect the sample offline
 
 ```bash
-seocho new hello-seocho
-cd hello-seocho
+seocho new ../hello-seocho
+cd ../hello-seocho
 MARA_API_KEY=offline-example seocho run --dry-run
 ```
 
@@ -125,10 +147,10 @@ From the root of a configured source checkout, set `NEO4J_URI`, `NEO4J_USER`,
 test instance. This example writes six documents and can incur model charges.
 
 ```bash
-uv run python examples/finance-compliance/quickstart.py --graph "$NEO4J_URI"
+uv run --locked --extra local python examples/finance-compliance/quickstart.py --graph "$NEO4J_URI"
 ```
 
-It ships:
+The example includes the following files.
 
 - `examples/finance-compliance/ontology.py`
 - six short mock compliance documents
@@ -136,7 +158,7 @@ It ships:
 
 ## 5. Connect To A Runtime
 
-If a SEOCHO runtime is already running:
+Use an existing local runtime with access to your test workspace.
 
 ```python
 from seocho import Seocho

@@ -158,8 +158,7 @@ site-search button {
     border: 1px solid rgba(255, 255, 255, 0.1) !important;
     border-radius: 9999px !important;
     transition: all 0.2s ease;
-    width: 250px !important;
-    /* Make the search bar longer */
+    width: min(250px, 54vw) !important;
     justify-content: flex-start !important;
     /* Align content to the left */
     position: relative;
@@ -168,12 +167,18 @@ site-search button {
 /* Add a subtle guideline placeholder */
 site-search button::after {
     content: "Search 'Routing', 'Agent' ...";
-    color: rgba(255, 255, 255, 0.3);
+    color: rgba(255, 255, 255, 0.7);
     font-size: 0.85rem;
     position: absolute;
     left: 40px;
     /* Offset to make room for magnifying glass icon */
     pointer-events: none;
+}
+
+@media (max-width: 420px) {
+    site-search button::after {
+        content: "Search docs";
+    }
 }
 
 site-search button .sl-icon {

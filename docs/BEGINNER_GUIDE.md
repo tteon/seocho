@@ -37,7 +37,7 @@ data + ontology + optional YAML design
 The [offline demo](../QUICKSTART.md) needs no provider or graph server.
 For the following live call, complete [setup](#4-install) first. Supply
 a `schema.jsonld` that describes acquisitions and a test database named
-`financekg`. For an inline schema, start with [section 5](#5-first-local-run).
+`neo4j`. For an inline schema, start with [section 5](#5-first-local-run).
 
 ```python
 import os
@@ -52,8 +52,8 @@ client = Seocho.local(
     llm="openai/gpt-4o-mini",
 )
 
-client.add("ACME acquired Beta in 2024.", database="financekg")
-answer = client.ask("Who did ACME acquire?", database="financekg")
+client.add("ACME acquired Beta in 2024.", database="neo4j")
+answer = client.ask("Who did ACME acquire?", database="neo4j")
 ```
 
 That small script crosses five architecture layers:
@@ -83,7 +83,7 @@ from seocho.index.ingestion_facade import IngestRequest
 request = IngestRequest(
     content="ACME acquired Beta in 2024.",
     workspace_id="finance-dev",
-    database="financekg",
+    database="neo4j",
     category="filing",
     metadata={"source": "tutorial"},
 )
@@ -97,7 +97,7 @@ from seocho.query.query_proxy import QueryRequest
 request = QueryRequest(
     cypher="MATCH (c:Company)-[:ACQUIRED]->(t:Company) RETURN c, t",
     workspace_id="finance-dev",
-    database="financekg",
+    database="neo4j",
     ontology_profile="finance-core",
 )
 ```
@@ -110,7 +110,7 @@ from seocho.events import DomainEvent
 event = DomainEvent(
     kind="query.succeeded",
     workspace_id="finance-dev",
-    payload={"database": "financekg", "result_count": 1},
+    payload={"database": "neo4j", "result_count": 1},
 )
 ```
 
@@ -138,11 +138,11 @@ source .venv/bin/activate
 ```
 
 `Seocho.local` runs the engine in your Python process. It requires a
-dedicated Neo4j or DozerDB instance. Set `NEO4J_URI` (a Bolt URI),
+dedicated Neo4j or DozerDB instance. Set `NEO4J_URI` (for example, `bolt://localhost:7687`),
 `NEO4J_USER`, `NEO4J_PASSWORD` and `OPENAI_API_KEY` in your environment.
 Indexing writes to the graph and model calls can incur charges.
-These examples select OpenAI explicitly. For section 5, provide an existing
-`beginnerkg` database or replace both uses with your test database.
+These examples select OpenAI explicitly and use the `neo4j` database on
+a disposable instance. Change all database references together if needed.
 
 ## 5. First Local Run
 
@@ -172,17 +172,18 @@ client = Seocho.local(
 
 client.add(
     "Acme builds RadarBox, a product for monitoring supply chain risk.",
-    database="beginnerkg",
+    database="neo4j",
 )
 
 answer = client.ask(
     "What product does Acme build?",
-    database="beginnerkg",
+    database="neo4j",
     reasoning_mode=True,
     repair_budget=1,
 )
 
 print(answer)
+client.close()
 ```
 
 What happened:
@@ -241,7 +242,7 @@ client = Seocho.from_indexing_design(
 
 client.add(
     "Cboe Data and Access Solutions revenue increased from 427.7 million to 539.2 million.",
-    database="financekg",
+    database="neo4j",
     metadata={"source": "tutorial"},
 )
 ```
@@ -283,7 +284,7 @@ client = Seocho.from_agent_design(
 
 answer = client.ask(
     "What changed in the company's revenue trend?",
-    database="financekg",
+    database="neo4j",
     reasoning_mode=True,
     repair_budget=2,
 )

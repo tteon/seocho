@@ -10,10 +10,10 @@ description: Copy-pasteable patterns for building knowledge graphs with SEOCHO
 For a first run without a graph server or key, try the [offline demo](/docs/quickstart/).
 
 The live examples use a dedicated Neo4j or DozerDB server. Set `NEO4J_URI`
-(a Bolt URI), `NEO4J_USER`, `NEO4J_PASSWORD` and `MARA_API_KEY` in your
+(for example, `bolt://localhost:7687`), `NEO4J_USER`, `NEO4J_PASSWORD` and `MARA_API_KEY` in your
 environment. Indexing writes data and model calls can incur charges.
-Follow [SDK setup](/sdk/getting-started/) and supply a test database named
-`mydb` and a `my_data` folder of non-sensitive documents.
+Follow [SDK setup](/sdk/getting-started/) and supply a `my_data` folder of
+non-sensitive documents. Use the `neo4j` database on a disposable instance.
 
 ```python
 import os
@@ -38,11 +38,11 @@ client = Seocho.local(
 )
 
 # Index a whole directory
-results = client.index_directory("./my_data/", database="mydb")
+results = client.index_directory("./my_data/", database="neo4j")
 print(f"Indexed {results['files_indexed']} files")
 
 # Re-run — only changed files are processed
-results = client.index_directory("./my_data/", database="mydb")
+results = client.index_directory("./my_data/", database="neo4j")
 # files_unchanged: 5, files_indexed: 0
 ```
 
@@ -58,6 +58,8 @@ results = client.index_directory("./my_data/", database="mydb")
 ## News Article Pipeline
 
 Supply your own `store`, `llm` and `articles` for this separate example.
+Use existing test databases in the following sections. The multi-ontology
+example requires a server that supports multiple databases.
 
 ```python
 from seocho import NodeDef, Ontology, P, RelDef, Seocho

@@ -8,7 +8,7 @@ description: Connect the Python SDK to a test graph and index a document.
 For a first run without a graph server or key, try the [offline demo](/docs/quickstart/).
 
 The live examples use a dedicated Neo4j or DozerDB server. Set `NEO4J_URI`
-(a Bolt URI), `NEO4J_USER`, `NEO4J_PASSWORD` and `MARA_API_KEY` in your
+(for example, `bolt://localhost:7687`), `NEO4J_USER`, `NEO4J_PASSWORD` and `MARA_API_KEY` in your
 environment. Indexing writes data and model calls can incur charges.
 
 ## 1. Install

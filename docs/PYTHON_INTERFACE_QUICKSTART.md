@@ -43,7 +43,7 @@ source .venv/bin/activate
 ```
 
 `Seocho.local` runs the engine in your Python process. It requires a
-dedicated Neo4j or DozerDB instance. Set `NEO4J_URI` (a Bolt URI),
+dedicated Neo4j or DozerDB instance. Set `NEO4J_URI` (for example, `bolt://localhost:7687`),
 `NEO4J_USER`, `NEO4J_PASSWORD` and `MARA_API_KEY` in your environment.
 Indexing writes to the graph and model calls can incur charges.
 
@@ -748,19 +748,26 @@ with s.session("auto") as sess:
 
 ### YAML agent design specs
 
+Both YAML examples use a local graph. Set `NEO4J_URI`, `NEO4J_USER`,
+`NEO4J_PASSWORD` and `OPENAI_API_KEY`. Run from the repository root.
+
 If you want a reviewable agent setup checked into git, declare it in YAML and
 let SEOCHO compile it into `AgentConfig` plus `ontology_profile`.
 
 ```python
+import os
 from seocho import Ontology, Seocho
 
-onto = Ontology.from_jsonld("schema.jsonld")
+onto = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
 
 client = Seocho.from_agent_design(
     "examples/agent_designs/planning_multi_agent_finance.yaml",
     ontology=onto,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-prod",
+    workspace_id="finance-dev",
 )
 ```
 
@@ -782,15 +789,19 @@ If you want graph-model-aware indexing checked into git, declare it in YAML and
 let SEOCHO materialize the ontology graph model plus local indexing defaults.
 
 ```python
+import os
 from seocho import Ontology, Seocho
 
-onto = Ontology.from_jsonld("schema.jsonld")
+onto = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
 
 client = Seocho.from_indexing_design(
     "examples/indexing_designs/lpg_finance_provenance.yaml",
     ontology=onto,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-prod",
+    workspace_id="finance-dev",
 )
 ```
 

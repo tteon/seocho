@@ -840,3 +840,30 @@ def test_fact_and_explicit_paths_skip_relationship_discovery(dataset: Dataset) -
         filters=((Column("sales", "year"), 2024),),
     )
     assert resolve(replace(dataset, catalog=catalog), lookup).fields == ("region",)
+
+
+def test_primary_key_index_can_override_sqlite_join_collation() -> None:
+    from contextlib import closing
+
+    with closing(sqlite3.connect(":memory:")) as db:
+        db.executescript("""
+        CREATE TABLE orders(id INTEGER PRIMARY KEY,buyer TEXT,amount INTEGER);
+        INSERT INTO orders VALUES(1,'a',100);
+        CREATE TABLE dim(id TEXT COLLATE NOCASE,region TEXT,PRIMARY KEY(id COLLATE BINARY));
+        INSERT INTO dim VALUES('a','east'),('A','east');
+        PRAGMA query_only=ON;
+        BEGIN;
+        """)
+        cat = Catalog(
+            "v1",
+            {"buyer": Edge("orders", "buyer", "dim", "id")},
+            {"region": Field("dim", "region", ("buyer",), "TEXT", "roles")},
+            {"revenue": Sum("orders", "id", "amount", "USD", "pricing")},
+        )
+        with pytest.raises(Clarify, match="collation"):
+            compile_plan(
+                db,
+                Dataset("demo", "store", "orders", "id", cat),
+                replace(PLAN, filters=()),
+                OUTPUT,
+            )

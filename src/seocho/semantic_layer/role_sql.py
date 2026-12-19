@@ -126,8 +126,8 @@ def _bind_fields(
             nodes[path] = (nxt, edge.target)
             left = f"{alias}.{ident(edge.key)}"
             right = f"{nxt}.{ident(edge.ref)}"
-            if require_target:
-                # Match using the unique target key's collation.
+            if require_target and namespace == "main":
+                # SQLite chooses the collation of the left column.
                 left, right = right, left
             joins.append(
                 f"LEFT JOIN {namespace}.{ident(edge.target)} AS {nxt} ON "

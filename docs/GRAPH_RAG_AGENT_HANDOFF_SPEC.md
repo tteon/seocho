@@ -483,7 +483,13 @@ supports integer and text plus PostgreSQL fixed-width character and UUID
 keys. Preserve native padding. Null output values, non-integral measures
 and oversize results stop execution. An empty grouped result stays empty.
 The row limit defaults to 100 and can be raised to 1,000. Validation can
-scan the fact table. A row cap does not bound intermediate work or bytes.
+scan the fact table. SQLite text primary keys also incur a duplicate check
+under the join column's collation, which can differ from the index's.
+PostgreSQL rejects composite keys even if a component has a user-defined
+type. To check this on a disposable database, try a dimension with
+`PRIMARY KEY (id, region)` where `region` is an enum. Joining one order
+worth 100 by `id` to two matching versions would count 200. The compiler
+must reject this target before execution. A row cap does not bound intermediate work or bytes.
 
 The host owns catalog versioning, evidence currency and DB identity.
 Record the data snapshot separately if a result needs an audit trail.

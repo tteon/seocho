@@ -111,11 +111,13 @@ class _Schema:
             else:
                 self.cursor.execute(
                     """
-                    SELECT a.attname, t.typname, COALESCE(a.attnum = ANY(k.conkey), false)
+                    SELECT a.attname,
+                           CASE WHEN t.typnamespace='pg_catalog'::regnamespace THEN t.typname END,
+                           COALESCE(a.attnum = ANY(k.conkey), false)
                     FROM pg_catalog.pg_attribute a
                     JOIN pg_catalog.pg_class c ON a.attrelid=c.oid
                     JOIN pg_catalog.pg_namespace n ON c.relnamespace=n.oid
-                    JOIN pg_catalog.pg_type t ON a.atttypid=t.oid AND t.typnamespace='pg_catalog'::regnamespace
+                    JOIN pg_catalog.pg_type t ON a.atttypid=t.oid
                     LEFT JOIN pg_catalog.pg_constraint k ON k.conrelid=c.oid AND k.contype='p'
                     WHERE n.nspname='public' AND c.relname=%s
                     AND (c.relkind='p' OR (c.relkind='r' AND NOT c.relhassubclass)) AND a.attnum>0 AND NOT a.attisdropped
@@ -154,9 +156,18 @@ class _Schema:
         return self.marker
 
     def primary(self, table: str, key: str) -> None:
-        self.kind(table, key)
+        kind = self.kind(table, key)
         if [c for c, (_, pk) in self.columns(table).items() if pk] != [key]:
             raise Clarify("a single primary key is required for each role")
+        if self.namespace == "main" and kind == "TEXT":
+            # An SQLite PK index may override the column collation used by JOIN.
+            column = ident(key)
+            self.cursor.execute(
+                f"SELECT 1 FROM main.{ident(table)} WHERE {column} IS NOT NULL "
+                f"GROUP BY {column} HAVING COUNT(*) > 1 LIMIT 1"
+            )
+            if self.cursor.fetchone():
+                raise Clarify("primary key is ambiguous under column collation")
 
 
 def _validate(field: Field, value: Value) -> None:

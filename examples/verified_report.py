@@ -98,14 +98,29 @@ def setup(agent: OntologyAgent) -> None:
 
 
 def publish(memory: Handoff, db: sqlite3.Connection) -> str:
-    proposal = memory.propose(AUTHOR, db, DATA, REPORT, OUTPUT, evidence="request-1")
+    proposal = memory.propose(
+        AUTHOR,
+        db,
+        DATA,
+        REPORT,
+        OUTPUT,
+        evidence="request-1",
+        allowed_edits=((Change("year", 2024, 2025),),),
+    )
     memory.agent.sync("demo")
     # The reviewer checks the requested role, unit, filters and output independently.
     checked = Plan(
         "v1", ("region",), (("year", 2024), ("segment", "small")), "revenue", "USD"
     )
     key = memory.approve(
-        REVIEWER, db, DATA, proposal, checked, OUTPUT, evidence="review-1"
+        REVIEWER,
+        db,
+        DATA,
+        proposal,
+        checked,
+        OUTPUT,
+        evidence="review-1",
+        allowed_edits=((Change("year", 2024, 2025),),),
     )
     memory.agent.sync("demo")
     return key

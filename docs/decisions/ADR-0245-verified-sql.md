@@ -23,8 +23,9 @@ Keep typed filters in the host's private store and the plan digest in
 the existing memory journal and graph projection. A separate reviewer
 must confirm the original definition before publication. Require both
 a new subject and a new agent identity. An explicit change compares the
-previous value before replacing or removing a filter. The old approval
-only covers the original meaning. Review changes anew to publish them.
+previous value before replacing or removing a filter. The author and reviewer must agree on
+the complete set of permissible edit groups. The host rechecks access and
+the current binding. A new definition requires its own publication.
 
 Reuse the alias rules from [ADR-0244](ADR-0244-role-sql.md). Require
 unique target keys in this stricter path. Preserve the existing SQLite

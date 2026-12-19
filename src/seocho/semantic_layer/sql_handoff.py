@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import MutableMapping
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any
 from uuid import uuid4
 
@@ -14,7 +14,9 @@ from seocho.memory.agent.types import digest, now, text
 from seocho.memory.contracts import AnswerReceipt
 
 from .role_sql import Clarify
-from .verified_sql import Dataset, Output, Plan, compile_plan
+from .verified_sql import Change, Dataset, Output, Plan, compile_plan, revise, _validate
+
+Edits = tuple[tuple[Change, ...], ...]
 
 RELATION = "HAS_REPORT"
 RULE = Binding(RELATION, "source", ("Report for {entity}?",))
@@ -33,6 +35,7 @@ class Proposal:
     binding: str
     sources: tuple[str, ...]
     evidence: str
+    allowed_edits: Edits = ()
 
     def fingerprint(self) -> str:
         return str(digest("report-v1", asdict(self)))
@@ -64,6 +67,9 @@ class Reviewed:
             plan["fields"] = tuple(plan["fields"])
             plan["filters"] = tuple((k, v) for k, v in plan["filters"])
             proposal["plan"] = Plan(**plan)
+            proposal["allowed_edits"] = tuple(
+                tuple(Change(**c) for c in group) for group in proposal["allowed_edits"]
+            )
             proposal["author"] = Scope(**proposal["author"])
             proposal["output"] = tuple((k, v) for k, v in proposal["output"])
             proposal["sources"] = tuple(proposal["sources"])
@@ -97,6 +103,7 @@ class Handoff:
         expected: Output,
         *,
         evidence: str,
+        allowed_edits: Edits = (),
     ) -> Proposal:
         if scope.workspace_id != data.workspace_id:
             raise PermissionError("workspace mismatch")
@@ -104,6 +111,14 @@ class Handoff:
         grant.require(DRAFT, data.dataset_id)
         bound = compile_plan(db, data, plan, expected)
         grant.require(*bound.sources)
+        if len(allowed_edits) > 32:
+            raise Clarify("too many edit alternatives")
+        for group in allowed_edits:
+            if not 1 <= len(group) <= 8:
+                raise Clarify("invalid edit group")
+            edited = revise(plan, group)
+            for name, value in edited.filters:
+                _validate(data.catalog.fields[name], value)
         vocab = self.agent.ontology.recall(scope)
         if not vocab or RULE not in vocab.routes:
             raise Clarify("report binding unavailable")
@@ -118,6 +133,7 @@ class Handoff:
             bound.binding,
             (data.dataset_id, *bound.sources),
             text(evidence),
+            allowed_edits,
         )
         self.agent.remember(
             scope,
@@ -161,6 +177,7 @@ class Handoff:
         expected: Output,
         *,
         evidence: str,
+        allowed_edits: Edits = (),
     ) -> str:
         """Reviewer supplies independently verified bindings and an evidence reference."""
         if (
@@ -177,7 +194,9 @@ class Handoff:
             value != draft.fingerprint()
             or draft.policy != receipt.policy_version
             or draft.ontology != receipt.ontology_version
-            or draft.plan != checked
+            # Compare the typed payload. Python equality conflates True and 1.
+            or replace(draft, plan=checked, allowed_edits=allowed_edits).fingerprint()
+            != value
             or draft.output != expected
         ):
             raise Clarify("review disagrees with proposal")

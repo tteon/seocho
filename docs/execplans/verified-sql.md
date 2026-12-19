@@ -14,6 +14,8 @@ to reconstruct the first query.
 - [x] Bind dimensions and filters independently with bounded discovery.
 - [x] Enforce required filters and validate named function choices.
 
+- [x] Require reviewed edit groups and bind a replacement on one snapshot.
+
 ## Surprises & Discoveries
 
 The existing compiler allows historical versions under one customer key.

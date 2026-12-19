@@ -37,15 +37,21 @@ def resolve(data: Dataset, request: Lookup) -> Plan:
         raise Clarify("stale catalog")
     if len(request.fields) > 8 or len(request.filters) > 8:
         raise Clarify("invalid lookup shape")
-    edges: dict[str, list[tuple[str, Edge]]] = defaultdict(list)
-    for name, edge in cat.edges.items():
-        edges[edge.source].append((name, edge))
+    edges: dict[str, list[tuple[str, Edge]]] | None = None
 
     found: dict[str, tuple[str, ...]] = {}
     remaining = 4096
 
     def discover(target: str) -> tuple[str, ...]:
-        nonlocal remaining
+        nonlocal edges, remaining
+        if target == data.table:
+            return ()
+        if edges is None:
+            if len(cat.edges) > 4096:
+                raise Clarify("relationship index budget exceeded")
+            edges = defaultdict(list)
+            for name, edge in cat.edges.items():
+                edges[edge.source].append((name, edge))
         if target in found:
             return found[target]
         stack: list[tuple[str, tuple[str, ...], tuple[str, ...]]] = [

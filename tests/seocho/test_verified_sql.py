@@ -176,9 +176,21 @@ def handoff() -> Handoff:
 
 @pytest.fixture
 def key(handoff: Handoff, db: sqlite3.Connection, dataset: Dataset) -> str:
-    draft = handoff.propose(AUTHOR, db, dataset, PLAN, OUTPUT, evidence="turn-one")
+    edits = ((Change("year", 2024, 2025),), (Change("segment", "small", None),))
+    draft = handoff.propose(
+        AUTHOR, db, dataset, PLAN, OUTPUT, evidence="turn-one", allowed_edits=edits
+    )
     handoff.agent.sync("demo")
-    key = handoff.approve(CHECKER, db, dataset, draft, PLAN, OUTPUT, evidence="checked")
+    key = handoff.approve(
+        CHECKER,
+        db,
+        dataset,
+        draft,
+        PLAN,
+        OUTPUT,
+        evidence="checked",
+        allowed_edits=edits,
+    )
     handoff.agent.sync("demo")
     return key
 
@@ -659,10 +671,9 @@ def test_bad_usage_is_never_reported_as_valid(
     assert meter == Usage(model_calls=1, input_tokens=None, output_tokens=None)
 
 
-def test_no_fallback_for_bad_responses_or_lost_access(
-    db: sqlite3.Connection, dataset: Dataset
-) -> None:
-    for case in (
+@pytest.mark.parametrize(
+    "case",
+    (
         "name",
         "multiple",
         "truncated",
@@ -670,35 +681,37 @@ def test_no_fallback_for_bad_responses_or_lost_access(
         "missing_usage",
         "overrun",
         "revoked",
-    ):
-        reply = tool_response()
-        item = reply["choices"][0]
-        calls = item["message"]["tool_calls"]
-        if case == "name":
-            calls[0]["function"]["name"] = "submit"
-        if case == "multiple":
-            calls.extend(calls)
-        if case == "truncated":
-            item["finish_reason"] = "length"
-        if case == "empty":
-            reply["choices"] = []
-        if case == "missing_usage":
-            del reply["usage"]
-        if case == "overrun":
-            reply["usage"]["completion_tokens"] = 11
-        meter = Usage()
+    ),
+)
+def test_no_fallback_for_bad_responses_or_lost_access(
+    db: sqlite3.Connection, dataset: Dataset, case: str
+) -> None:
+    reply = tool_response()
+    item = reply["choices"][0]
+    calls = item["message"]["tool_calls"]
+    if case == "name":
+        calls[0]["function"]["name"] = "submit"
+    if case == "multiple":
+        calls.extend(calls)
+    if case == "truncated":
+        item["finish_reason"] = "length"
+    if case == "empty":
+        reply["choices"] = []
+    if case == "missing_usage":
+        del reply["usage"]
+    if case == "overrun":
+        reply["usage"]["completion_tokens"] = 11
+    meter = Usage()
 
-        def access(scope: Scope) -> Access:
-            if meter.model_calls and case == "revoked":
-                raise PermissionError
-            return policy(scope)
+    def access(scope: Scope) -> Access:
+        if meter.model_calls and case == "revoked":
+            raise PermissionError
+        return policy(scope)
 
-        router = Router(access, selector=ToolSelector(lambda _: 150, lambda _: reply))
-        with pytest.raises(PermissionError if case == "revoked" else Clarify):
-            router.run(
-                READER, db, dataset, OUTPUT, menu=CHOICE, budget=CAP, usage=meter
-            )
-        assert meter.model_calls == 1
+    router = Router(access, selector=ToolSelector(lambda _: 150, lambda _: reply))
+    with pytest.raises(PermissionError if case == "revoked" else Clarify):
+        router.run(READER, db, dataset, OUTPUT, menu=CHOICE, budget=CAP, usage=meter)
+    assert meter.model_calls == 1
 
 
 @pytest.mark.parametrize(
@@ -730,3 +743,100 @@ def test_schedule(
         )
         == want
     )
+
+
+def test_edits_require_separate_review(
+    handoff: Handoff, db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    alternatives = ((Change("year", 2024, 1),),)
+    draft = handoff.propose(
+        AUTHOR, db, dataset, PLAN, OUTPUT, evidence="a", allowed_edits=alternatives
+    )
+    handoff.agent.sync("demo")
+    for mismatch in ((), ((Change("year", 2024, True),),)):
+        with pytest.raises(Clarify, match="disagrees"):
+            handoff.approve(
+                CHECKER,
+                db,
+                dataset,
+                draft,
+                PLAN,
+                OUTPUT,
+                evidence="r",
+                allowed_edits=mismatch,
+            )
+    with pytest.raises(Clarify, match="filter type"):
+        handoff.propose(
+            AUTHOR,
+            db,
+            dataset,
+            PLAN,
+            OUTPUT,
+            evidence="a",
+            allowed_edits=((Change("year", 2024, True),),),
+        )
+    with pytest.raises(Clarify, match="out of range"):
+        handoff.propose(
+            AUTHOR,
+            db,
+            dataset,
+            PLAN,
+            OUTPUT,
+            evidence="a",
+            allowed_edits=((Change("year", 2024, 2**63),),),
+        )
+
+
+def test_cannot_mix_alternatives_or_forge_approval(
+    handoff: Handoff, key: str, db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    record = handoff.records[key]
+    handoff.records[key] = Reviewed.from_json(record.to_json())
+    router = Router(policy, handoff)
+    a, b = record.proposal.allowed_edits
+    extra = (Change("year", 2024, 2030),)
+    for edits in (a + b, extra, (Change("year", 2024, None),)):
+        with pytest.raises(Clarify, match="not reviewed"):
+            router.run(READER, db, dataset, OUTPUT, previous=key, changes=edits)
+    handoff.records[key] = replace(
+        record, proposal=replace(record.proposal, allowed_edits=(extra,))
+    )
+    with pytest.raises(Clarify):
+        router.run(READER, db, dataset, OUTPUT, previous=key, changes=extra)
+
+
+def test_value_edit_binds_once_on_current_snapshot(
+    handoff: Handoff, key: str, db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    queries: list[str] = []
+    db.set_trace_callback(queries.append)
+    try:
+        result = Router(policy, handoff).run(
+            READER,
+            db,
+            dataset,
+            OUTPUT,
+            previous=key,
+            changes=(Change("year", 2024, 2025),),
+        )
+    finally:
+        db.set_trace_callback(None)
+    assert result.rows == (("east", 30),)
+    assert sum(q.startswith("PRAGMA main.table_info") for q in queries) == 2
+
+
+def test_fact_and_explicit_paths_skip_relationship_discovery(dataset: Dataset) -> None:
+    class NoScan(dict[str, Edge]):
+        def __iter__(self) -> Iterator[str]:
+            raise AssertionError("no iteration")
+
+        def __len__(self) -> int:
+            raise AssertionError("no index needed")
+
+    catalog = replace(dataset.catalog, edges=NoScan(dataset.catalog.edges))
+    lookup = replace(
+        LOOKUP,
+        fields=(Column("customers", "region", ("buyer",)),),
+        filters=((Column("sales", "year"), 2024),),
+    )
+    assert resolve(replace(dataset, catalog=catalog), lookup).fields == ("region",)

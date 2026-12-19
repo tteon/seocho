@@ -408,7 +408,9 @@ Bind the segment filter separately. Leaving a path unspecified requires a
 unique directed simple path from the fact table, even if an alternative
 is longer. A literal empty path specifies the fact itself. Discovery
 stops on ambiguity, an incomplete search beyond eight edges or more than
-4,096 edge examinations per lookup. Explicit routes still need an exact
+4,096 edge examinations per lookup. Discovery also refuses indexes above
+4,096 edges. Fact and explicitly bound columns skip the index build.
+Explicit routes still need an exact
 catalog field and the compiler checks the keys.
 
 Pass `required_filters=("year", "segment")` to require both names on
@@ -426,7 +428,15 @@ string with `Reviewed.from_json()`. The example uses an in-process
 mapping. The host provides persistence and retention. Protect filters,
 identities, evidence, prompts, changes and results from logs.
 
-Use `Change("year", 2024, 2025)` to replace a filter or an explicit
+The default freezes every filter. Both participants must provide the same
+`allowed_edits` at proposal and approval, for example
+`((Change("year", 2024, 2025),),)`. The reader may request one complete
+ordered group using `changes=(Change("year", 2024, 2025),)`. Up to 32
+alternatives of 1 to 8 changes are allowed. Combining groups needs its own
+review. The fingerprint covers the alternatives. A value-only edit reuses
+the statement compiled on this transaction and replaces its bound arguments.
+
+Use a reviewed `Change("year", 2024, 2025)` to replace a filter or an explicit
 `None` after value to remove it. The host must authorize any broadening.
 Keep mandatory access constraints in the database. Adding a filter needs
 a new plan. Each edit starts at the saved definition. The returned

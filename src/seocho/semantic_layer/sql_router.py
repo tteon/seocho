@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 
 from seocho.memory.agent import Scope
@@ -230,7 +230,15 @@ class Router:
             ):
                 raise Clarify("stale or changed report binding")
             effective = revise(prior.plan, changes) if changes else prior.plan
-            bound = checked(effective) if changes else original
+            if changes and changes not in prior.allowed_edits:
+                raise Clarify("edit was not reviewed")
+            if any(change.after is None for change in changes):
+                # Removing a predicate changes the query shape and required filters.
+                bound = checked(effective)
+            else:
+                # revise enforces the types. The reviewed values were validated at
+                # proposal and the original binding was recompiled on this snapshot.
+                bound = replace(original, args=tuple(v for _, v in effective.filters))
         elif menu is not None:
             route = "choice_sql"
             if not 2 <= len(menu.options) <= 8:

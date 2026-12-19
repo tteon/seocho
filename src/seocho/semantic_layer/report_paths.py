@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass
 
-from .role_sql import Clarify, Edge
+from .role_sql import Clarify, CompositeEdge, Edge
 from .verified_sql import Dataset, Plan, Value
 
 
@@ -37,7 +37,7 @@ def resolve(data: Dataset, request: Lookup) -> Plan:
         raise Clarify("stale catalog")
     if len(request.fields) > 8 or len(request.filters) > 8:
         raise Clarify("invalid lookup shape")
-    edges: dict[str, list[tuple[str, Edge]]] | None = None
+    edges: dict[str, list[tuple[str, Edge | CompositeEdge]]] | None = None
 
     found: dict[str, tuple[str, ...]] = {}
     remaining = 4096

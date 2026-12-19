@@ -30,6 +30,25 @@ class Edge:
 
 
 @dataclass(frozen=True)
+class CompositeEdge:
+    """A single PostgreSQL role with all its source/target pairs."""
+
+    source: str
+    target: str
+    pairs: tuple[tuple[str, str], ...]
+
+    def __post_init__(self) -> None:
+        if (
+            len(self.pairs) < 2
+            or any(len(pair) != 2 for pair in self.pairs)
+            or any(
+                len({pair[i] for pair in self.pairs}) != len(self.pairs) for i in (0, 1)
+            )
+        ):
+            raise Clarify("expected distinct composite columns")
+
+
+@dataclass(frozen=True)
 class Field:
     table: str
     column: str
@@ -50,7 +69,7 @@ class Sum:
 @dataclass(frozen=True)
 class Catalog:
     version: str
-    edges: Mapping[str, Edge]
+    edges: Mapping[str, Edge | CompositeEdge]
     fields: Mapping[str, Field]
     sums: Mapping[str, Sum]
 
@@ -69,13 +88,16 @@ class GroupSum:
         keys = ("version", "metric", "unit", "dimension", "predicate")
         if set(data) != {*keys, "value"}:
             raise Clarify("expected exactly six plan fields")
-        names = [data[key] for key in keys]
-        if any(type(name) is not str or not name.strip() for name in names):
-            raise Clarify("missing semantic name")
+        names: dict[str, str] = {}
+        for key in keys:
+            name = data[key]
+            if type(name) is not str or not name.strip():
+                raise Clarify("missing semantic name")
+            names[key] = name
         value = data["value"]
-        if type(value) not in (str, int):
+        if type(value) is not str and type(value) is not int:
             raise Clarify("expected text or integer")
-        return cls(*names, value)
+        return cls(value=value, **names)
 
 
 @dataclass(frozen=True)
@@ -91,7 +113,7 @@ def _bind_fields(
     fields: tuple[Field, ...],
     sqltype: Callable[[str, str], str],
     namespace: Literal["main", "public"],
-    require_target: Callable[[str, str], None] | None = None,
+    require_target: Callable[[str, str | tuple[str, ...]], None] | None = None,
 ) -> tuple[tuple[str, ...], list[str], tuple[tuple[str, ...], ...]]:
     # Only identical role prefixes reuse aliases. Preserve co-occurrence before dedup.
     nodes: dict[tuple[str, ...], tuple[str, str]] = {(): ("a0", base)}
@@ -116,22 +138,33 @@ def _bind_fields(
             path += (role,)
             if path in nodes:
                 continue
-            if sqltype(table, edge.key) not in kinds or sqltype(
-                table, edge.key
-            ) != sqltype(edge.target, edge.ref):
-                raise Clarify("join type")
-            if require_target:
-                require_target(edge.target, edge.ref)
+            if isinstance(edge, CompositeEdge):
+                if namespace != "public" or not require_target:
+                    raise Clarify(
+                        "composite roles require a verified PostgreSQL report"
+                    )
+                pairs = edge.pairs
+                require_target(edge.target, tuple(ref for _, ref in pairs))
+            else:
+                pairs = ((edge.key, edge.ref),)
+                if require_target:
+                    require_target(edge.target, edge.ref)
             nxt = f"a{len(nodes)}"
             nodes[path] = (nxt, edge.target)
-            left = f"{alias}.{ident(edge.key)}"
-            right = f"{nxt}.{ident(edge.ref)}"
-            if require_target and namespace == "main":
-                # SQLite chooses the collation of the left column.
-                left, right = right, left
+            conditions = []
+            for key, ref in pairs:
+                kind = sqltype(table, key)
+                if kind not in kinds or kind != sqltype(edge.target, ref):
+                    raise Clarify("join type")
+                left = f"{alias}.{ident(key)}"
+                right = f"{nxt}.{ident(ref)}"
+                if require_target and namespace == "main":
+                    # SQLite chooses the collation of the left column.
+                    left, right = right, left
+                conditions.append(f"{left} = {right}")
             joins.append(
                 f"LEFT JOIN {namespace}.{ident(edge.target)} AS {nxt} ON "
-                f"{left} = {right}"
+                + " AND ".join(conditions)
             )
         alias, table = nodes[path]
         if (

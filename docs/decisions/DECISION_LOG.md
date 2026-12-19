@@ -2,6 +2,9 @@
 
 ## 2026-12-19
 
+- [Proposed] [ADR-0246](ADR-0246-ossie-import.md)
+  - reconcile imported roles and grouped PostgreSQL keys before report lookup
+
 - [Proposed] [ADR-0245](ADR-0245-verified-sql.md)
   - let agents reuse reviewed report definitions and execute fresh SQL
 

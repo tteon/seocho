@@ -417,6 +417,93 @@ Pass `required_filters=("year", "segment")` to require both names on
 each candidate and on a revised plan. The host authorizes filter values
 and the database enforces access restrictions.
 
+### Check imported Ossie roles before report lookup
+
+When both buyer and billing customer point at the same table, a table
+pair cannot tell an agent which region to group by. Keep the original
+Ossie source, the native conversion and the matching Auto Ontology
+(AO) export. The host owns these authorized inputs. Never let a model
+supply the documents, approval, scope or connection.
+
+Run the [offline example](https://github.com/tteon/seocho/blob/main/examples/audit_ossie_import.py) in an AO
+environment with SEOCHO, PyYAML and the NVIDIA Ossie converter installed.
+Use trusted, bounded local files. Treat the output as private schema data.
+
+```sh
+python examples/audit_ossie_import.py AutoOntologyTPCH.yaml OrderLineItem Nation nation_name
+```
+
+The [Apache fixture](https://github.com/apache/ossie-converters/blob/ba8c7b8eb9be74f46a75c0389f2057f463e7eeb6/ontology/tests/fixtures/specs/AutoOntologyTPCH.yaml)
+has three routes through customer, supplier or part supplier. Expect
+`AMBIGUOUS_PATH` and no selection. Add `--exported export.yaml` to compare
+an AO native export. This example makes no database connection. It cannot
+verify foreign keys or authorize a report.
+
+For a bundle, convert the sole embedded semantic model and keep its
+EntityType mappings separately. For a plain semantic model use AO Term
+names. Supply validated native documents as
+`AutoOntologyModelDocument.model_validate(...).model_dump(mode="json")`
+so AO applies defaults. Each term must represent one qualified table.
+The audit supports pass-through identifiers, ordered entity keys,
+ManyToOne and reversed OneToMany roles. Invalid identities or unsupported
+models raise `Clarify`. Metadata comparison ignores generated IDs and
+descriptive text. It covers represented tables, keys, term attributes,
+grouped joins, physical FK pairs and semantic FK eligibility, method and
+verification. It cannot detect data changes.
+
+On a single authorized, stable, read-only PostgreSQL transaction with
+a trusted search path, use the actual data catalog and the host's
+independently approved `verified_sql.Dataset`. The host supplies
+`workspace_id`, `dataset_id` and a revision that changes with data,
+permissions or meaning. Here the approved catalog names two roles
+`buyer` and `bill_to`. The host has confirmed buyer for this grouping.
+
+```python
+from seocho.semantic_layer.ossie_import import Binding, ImportAudit, Reference
+from seocho.semantic_layer.report_paths import Lookup
+
+audit = ImportAudit(
+    source, converted, exported=exported, db=db,
+    workspace_id=data.workspace_id, dataset_id=data.dataset_id,
+    revision=data.catalog.version,
+)
+group = Reference("sales/group/0", "orders", "customers", "region")
+finding = audit.inspect(group)
+# Persist this pair only upon explicit host approval for this occurrence.
+pin = Binding(finding.fingerprint, ("buyer",))
+column = audit.report_column(data, group, pin)
+lookup = Lookup(data.catalog.version, (column,), metric="revenue", unit="USD")
+report = router.run(scope, db, data, expected, lookup=lookup, required_filters=())
+```
+
+Use the existing router with the same transaction and independent output
+contract. The example assumes no required filters. When filters are
+required, inspect each filter separately and add it to the lookup.
+On later requests rebuild the audit from current snapshots and use the
+original pin. Never refresh the fingerprint automatically. The fingerprint
+detects changes. Authorization and review remain with the host. Discard
+the audit and derived columns when the snapshot ends. Do not fall back
+to plain discovery on failure.
+
+- `inspect` exposes each candidate's named hops and flags. No path,
+  an unknown field, stale binding, exhausted search or missing evidence
+  leaves `selected` unset. Search allows 4,096 edge checks and eight
+  hops. Even a shorter route needs approval on a tie.
+- `Finding.check_hint` checks structured AO single-column hints. A
+  `PARTIAL_COMPOSITE` result means a hint omits part of a key.
+- `report_column` requires a matching post-import projection, a PostgreSQL
+  snapshot in the public schema and exact approved field and edge keys.
+  A grouped join lost to a parallel sibling requires an explicit pin,
+  one surviving known sibling, every physical and semantic pair and a
+  validated, mandatory PostgreSQL FK covering the whole tuple. A semantic
+  veto blocks it. A changed projection blocks every column.
+- Use `role_sql.CompositeEdge("orders", "customers",
+  (("tenant", "org"), ("buyer", "id")))` for a grouped PostgreSQL
+  target key. All pairs share one alias. The verified compiler checks
+  the complete primary key and types. Facts still require a single
+  primary key. SQLite rejects composite roles. No SQL from the source
+  document is executed.
+
 ### Publish and reuse
 
 Register the `sql_handoff.RULE` binding in an approved ontology.

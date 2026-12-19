@@ -11,7 +11,8 @@ product-first root `README.md`.
 
 Basic CI includes offline checks for the opt-in ontology memory SDK and
 authenticated router. It exercises reviewed report reuse and bounded SQL routing
-with local SQLite fixtures. The [disposable database check](AGENT_MEMORY.md#isolated-service)
+with local SQLite fixtures. It also checks request-local draft isolation and
+visibility during optional evidence lookup. The [disposable database check](AGENT_MEMORY.md#isolated-service)
 runs separately and requires local Docker images.
 
 ## What Belongs In `.github/`

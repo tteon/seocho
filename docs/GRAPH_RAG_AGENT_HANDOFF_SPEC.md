@@ -496,3 +496,62 @@ Record the data snapshot separately if a result needs an audit trail.
 The receipt checks bracket the read. They cannot atomically lock external
 permissions, the graph and the data source together. See
 [ADR-0245](decisions/ADR-0245-verified-sql.md).
+
+## Hold an unverified SQL draft while clarifying a role
+
+Interactive hosts may use `seocho.semantic_layer.interactive_sql` when
+a tool refuses a submission or a role is unresolved. This helper has
+no database or provider connection. The trusted host owns admission,
+current authorization, validation, budget accounting and cancellation.
+
+```python
+from seocho.semantic_layer.interactive_sql import PendingSQL, Turn
+
+turn = Turn(scope, request_id, "first", "sales", catalog_version, policy_version)
+pending = PendingSQL(turn, ("customer-role",))
+pending.hold(turn, draft)
+action = pending.action(
+    turn, turns_left=2, tools_left=2, can_ask=False, can_submit=True
+)
+assert action == "stop"
+```
+
+Use one serialized owner for each slot. Construct the turn from current
+authenticated state on every operation. Pass opaque references for the
+session, versions and evidence. The host identifies unresolved issues
+before holding a draft. An empty set means the host has no outstanding
+questions. If new issues appear, start a new slot. A fallback answer,
+an unavailable question tool or an exhausted wallet never resolves an
+issue. Record a confirmation only after the host verifies the answer
+against that specific issue.
+
+```python
+pending.confirm(
+    turn, "customer-role", evidence_ref=verified_ref, preserves_draft=True
+)
+refs = pending.resolutions(turn)
+candidate = pending.take_for_validation(
+    turn, turns_left=1, tools_left=1, can_submit=True
+)
+```
+
+A correction requires `preserves_draft=False`. It discards the draft.
+A successful take consumes it once. Treat the candidate as untrusted
+and apply the host's normal SQL safeguards. Never pass it to the reviewed
+report store or execute it on the strength of a confirmation. Close the
+slot on cancellation, expiry or phase change. Avoid logging or persisting
+the slot, its evidence references and its contents.
+
+For additional context, use `select_evidence(ranked, visible)` with up to
+six distinct visible IDs. Supply a scoped `dependencies` reader only for
+questions that need linked definitions. At most three lexical anchors
+are expanded, inspecting at most five children each. Skip hidden IDs,
+preserve anchor order and fill remaining slots from the ranking. An
+absent reader or a limit of three or less skips graph access. The host
+must bound bytes, tokens and reader cost separately. A linked candidate
+can displace a useful lexical match. It never confirms a role.
+
+These controls extend [ADR-0245](decisions/ADR-0245-verified-sql.md).
+They leave existing loops unchanged. Run
+`uv run pytest -q tests/seocho/test_interactive_sql.py` for the offline
+state transitions and retrieval controls.

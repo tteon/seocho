@@ -1,0 +1,118 @@
+import pickle
+from dataclasses import replace
+
+import pytest
+
+from seocho.memory.agent import Scope
+from seocho.semantic_layer.interactive_sql import PendingSQL, Turn, select_evidence
+from seocho.semantic_layer.role_sql import Clarify
+
+SCOPE = Scope("shop", "user", "agent", "session")
+TURN = Turn(SCOPE, "req", "first", "sales", "v1", "p1")
+
+
+def test_selective_evidence_keeps_anchors_and_visibility() -> None:
+    ids = (1, 2, 3, 4, 5, 6)
+    visible = frozenset((*ids, 7, 8, 9))
+    expanded = []
+
+    def links(k: int) -> tuple[int, ...]:
+        expanded.append(k)
+        return {1: (100, 2, 7, 7, 1, 9), 2: (7, 8), 3: ()}[k]
+
+    assert select_evidence(ids, visible) == ids
+    assert select_evidence(ids, visible, limit=0, dependencies=links) == ()
+    assert select_evidence(ids, visible, limit=3, dependencies=links) == ids[:3]
+    assert not expanded
+    assert select_evidence(ids, visible, dependencies=links) == (1, 2, 3, 7, 8, 4)
+    assert expanded == [1, 2, 3]
+    assert select_evidence(ids, visible, dependencies=lambda _: ()) == ids
+    assert select_evidence(ids, visible, limit=4, dependencies=links) == (1, 2, 3, 7)
+    assert expanded[-1] == 1
+    with pytest.raises(Clarify):
+        select_evidence(ids, visible - {3}, dependencies=links)
+    with pytest.raises(Clarify):
+        select_evidence((1, 1), visible)
+    with pytest.raises(Clarify):
+        select_evidence(ids, visible, limit=-1)
+
+
+def take(slot: PendingSQL, turn: Turn = TURN) -> str:
+    return slot.take_for_validation(turn, turns_left=1, tools_left=1, can_submit=True)
+
+
+def test_refusal_and_canned_reply_cannot_resolve_a_question() -> None:
+    s = PendingSQL(TURN, ("role", "segment"))
+    s.hold(TURN, "draft only")
+    assert "draft only" not in repr(s)
+    with pytest.raises(TypeError):
+        pickle.dumps(s)
+    with pytest.raises(Clarify):
+        s.action(TURN, turns_left=True, tools_left=1, can_ask=True, can_submit=True)
+    assert (
+        s.action(TURN, turns_left=2, tools_left=3, can_ask=True, can_submit=True)
+        == "ask_user"
+    )
+    # Losing the ask tool changes availability only.
+    assert (
+        s.action(TURN, turns_left=2, tools_left=3, can_ask=False, can_submit=True)
+        == "stop"
+    )
+    with pytest.raises(Clarify):
+        take(s)
+    with pytest.raises(ValueError):
+        s.confirm(TURN, "role", evidence_ref="", preserves_draft=True)
+    s.confirm(TURN, "role", evidence_ref="confirmation-1", preserves_draft=True)
+    assert s.remaining(TURN) == {"segment"}
+    assert s.resolutions(TURN) == (("role", "confirmation-1"),)
+    with pytest.raises(Clarify):
+        s.confirm(TURN, "role", evidence_ref="stale", preserves_draft=True)
+    with pytest.raises(Clarify):
+        take(s)
+    s.confirm(TURN, "segment", evidence_ref="confirmation-2", preserves_draft=True)
+    assert (
+        s.action(TURN, turns_left=2, tools_left=3, can_ask=False, can_submit=True)
+        == "submit"
+    )
+    for turns, tools, can in [(0, 1, True), (1, 0, True), (1, 1, False)]:
+        with pytest.raises(Clarify):
+            s.take_for_validation(
+                TURN, turns_left=turns, tools_left=tools, can_submit=can
+            )
+    assert take(s) == "draft only"
+    with pytest.raises(Clarify):
+        take(s)
+
+
+def test_correction_invalidates_and_close_discards() -> None:
+    slot = PendingSQL(TURN, ("region",))
+    slot.hold(TURN, "obsolete")
+    slot.confirm(TURN, "region", evidence_ref="confirmation-3", preserves_draft=False)
+    with pytest.raises(Clarify):
+        take(slot)
+    for bad in ("  ", "x" * 16385, "\x00"):
+        with pytest.raises(Clarify):
+            slot.hold(TURN, bad)
+    slot.hold(TURN, "revised")
+    slot.close()
+    with pytest.raises(Clarify):
+        take(slot)
+    with pytest.raises(Clarify):
+        slot.hold(TURN, "again")
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        *(replace(TURN, scope=replace(SCOPE, **{k: "other"})) for k in vars(SCOPE)),
+        *(replace(TURN, **{k: "other"}) for k in vars(TURN) if k != "scope"),
+    ],
+)
+def test_cannot_transfer_partial_state(other: Turn) -> None:
+    slot = PendingSQL(TURN, ())
+    slot.hold(TURN, "original")
+    with pytest.raises(Clarify):
+        slot.hold(other, "overwritten")
+    with pytest.raises(Clarify):
+        take(slot, other)
+    assert take(slot) == "original"

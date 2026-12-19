@@ -168,6 +168,7 @@ uv run pytest \
   tests/seocho/test_verified_sql.py \
   tests/seocho/test_semantic_role_sql.py \
   tests/seocho/test_ontology_service.py \
+  tests/seocho/test_sdk_guide.py \
   tests/seocho/test_finance_quickstart.py \
   tests/seocho/test_structured_engine_wiring.py \
   tests/seocho/test_repair_loop.py \

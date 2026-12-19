@@ -1,34 +1,27 @@
 ---
 title: Getting Started
-description: From zero to a working knowledge graph in 5 minutes
+description: Connect the Python SDK to a test graph and index a document.
 ---
 
 # Getting Started
 
-SEOCHO has two valid starting points:
+For a first run without a graph server or key, try the [offline demo](/docs/quickstart/).
 
-- use `uv pip install seocho` when you are consuming an existing runtime over HTTP
-- use `uv pip install "seocho[local]"` when you want the local SDK engine and embedded first-run path
-
-If you want the product rationale first, read [/docs/why_seocho/](/docs/why_seocho/).
+The live examples use a dedicated Neo4j or DozerDB server. Set `NEO4J_URI`
+(a Bolt URI), `NEO4J_USER`, `NEO4J_PASSWORD` and `MARA_API_KEY` in your
+environment. Indexing writes data and model calls can incur charges.
 
 ## 1. Install
 
-```bash
-uv pip install seocho
-```
-
-For local engine mode with an embedded graph path, use:
+From [SEOCHO main](https://github.com/tteon/seocho) in a POSIX shell, run
 
 ```bash
-uv pip install "seocho[local]"
+uv sync --locked --python 3.12 --extra local
+source .venv/bin/activate
 ```
 
-If you are editing the repository itself, prefer:
-
-```bash
-uv sync --extra dev
-```
+An application that only talks to a running SEOCHO service can use
+`uv pip install seocho` and `Seocho(base_url=...)` instead.
 
 ## 2. Define your schema
 
@@ -54,9 +47,15 @@ declaration.
 ## 3. Connect
 
 ```python
+import os
 from seocho import Seocho
 
-client = Seocho.local(ontology, llm="mara/MiniMax-M2.5")
+client = Seocho.local(
+    ontology,
+    graph=os.environ["NEO4J_URI"],
+    neo4j_user=os.environ["NEO4J_USER"],
+    neo4j_password=os.environ["NEO4J_PASSWORD"],
+)
 ```
 
 ## 4. Index data

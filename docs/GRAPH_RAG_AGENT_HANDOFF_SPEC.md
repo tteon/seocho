@@ -375,3 +375,124 @@ issuing a new receipt. A replacement invalidates the previous reference
 even if the value stays equal. Treat empty responses as a stop signal.
 Read the envelope status before retrying a stale projection. See the
 [client and isolated service](AGENT_MEMORY.md#using-the-client).
+
+## Reuse a reviewed SQL report
+
+Run `uv run python examples/verified_report.py`. A sales analyst defines
+revenue by buyer region for small accounts. A reviewer confirms the
+relationship path, sale grain, USD unit, filters and ordered output.
+An assistant changes just the year. The example prints 200 for 2024
+and 30 for 2025 using a local SQLite snapshot.
+
+Use `seocho.semantic_layer.sql_router.Router.run` with an authenticated
+scope, authorized connection, immutable dataset catalog and independently
+specified output names and types. The host picks exactly one input.
+
+| Request | Work done | Model calls | Logical receipt checks |
+| --- | --- | ---: | ---: |
+| `plan` | Compile an explicit host plan | 0 | 0 |
+| `lookup` | Resolve each column through its own relationship path | 0 | 0 |
+| `previous` with optional `changes` | Read, verify, compile, execute and recheck | 0 | 2 |
+| `menu` | Validate 2–8 alternatives and request one index | At most 1 | 0 |
+
+This is a typed interface. The host resolves intent, approves every plan
+and edit, and provides the output independently of model suggestions.
+Never downgrade a failed reference to a direct plan. Never accept plans,
+catalogs, SQL, receipts or credentials from untrusted clients.
+
+### Bind a column to a role
+
+Use `report_paths.Lookup` only with a trusted, versioned dataset. For
+example, `Column("customers", "region", ("buyer",))` pins buyer region.
+Bind the segment filter separately. Leaving a path unspecified requires a
+unique directed simple path from the fact table, even if an alternative
+is longer. A literal empty path specifies the fact itself. Discovery
+stops on ambiguity, an incomplete search beyond eight edges or more than
+4,096 edge examinations per lookup. Discovery also refuses indexes above
+4,096 edges. Fact and explicitly bound columns skip the index build.
+Explicit routes still need an exact
+catalog field and the compiler checks the keys.
+
+Pass `required_filters=("year", "segment")` to require both names on
+each candidate and on a revised plan. The host authorizes filter values
+and the database enforces access restrictions.
+
+### Publish and reuse
+
+Register the `sql_handoff.RULE` binding in an approved ontology.
+Call `Handoff.propose`, sync the projection, then have an independent
+reviewer call `approve` with a separately checked plan, output and
+evidence reference. Sync again before sharing the opaque key. Keep
+`Reviewed.to_json()` in a protected host store and restore its exact
+string with `Reviewed.from_json()`. The example uses an in-process
+mapping. The host provides persistence and retention. Protect filters,
+identities, evidence, prompts, changes and results from logs.
+
+The default freezes every filter. Both participants must provide the same
+`allowed_edits` at proposal and approval, for example
+`((Change("year", 2024, 2025),),)`. The reader may request one complete
+ordered group using `changes=(Change("year", 2024, 2025),)`. Up to 32
+alternatives of 1 to 8 changes are allowed. Combining groups needs its own
+review. The fingerprint covers the alternatives. A value-only edit reuses
+the statement compiled on this transaction and replaces its bound arguments.
+
+Use a reviewed `Change("year", 2024, 2025)` to replace a filter or an explicit
+`None` after value to remove it. The host must authorize any broadening.
+Keep mandatory access constraints in the database. Adding a filter needs
+a new plan. Each edit starts at the saved definition. The returned
+`prior_receipt` covers that definition only. Check `applied_changes`,
+`effective_plan` and the new rows separately. To retire a definition call `withdraw`
+and sync. Never reuse a result after its authorization expires.
+
+### Model and execution limits
+
+The default budget disables models. To enable selection, pass a trusted
+`Selector` and a positive `Budget` for calls, input and output tokens.
+Supply only authorized, redacted questions and labels. Use the optional
+`Menu.previous_question` field to distinguish a previous turn from the
+current instruction. The adapter must account for the full chat template,
+set a timeout, cap generation and turn retries off. Provider usage is
+checked again on return. Inspect `choice_index` against the original
+menu. A well-formed index can still express the wrong choice. Use a
+fresh `Usage` object to inspect failed attempts. Ask for clarification
+on ambiguity, invalid bindings, a stale receipt or an exceeded budget.
+
+For named Chat Completions calls, supply `ToolSelector(count, complete)`
+in place of the plain text adapter. Both callbacks receive the request
+including the tool schema. The model chooses an index via `choose_report`.
+Return the provider response with one completed call and positive integer
+usage counts. The router rejects duplicate argument keys, extra fields,
+invalid indices, multiple calls, truncation and missing usage. An abstention
+of `-1` requests clarification. Missing or invalid counts stay unknown in
+the meter. The model never supplies SQL or changes the plan.
+
+Interactive hosts can opt into `tool_routing.next_action` separately.
+Pass the remaining call and turn budgets including this step. Derive
+availability from the tools offered now, the wallet and submission rules.
+The helper may suggest asking, reserving a submission, letting the model
+choose or stopping. Validate the returned call and its arguments in the
+host. The helper does not run tools or establish that an answer is correct.
+
+SQLite requires a transaction with `query_only` enabled on `main`.
+PostgreSQL requires a read-only repeatable-read or serializable
+transaction on `public`. Supply a trusted search path, statement timeout,
+scoped privileges and a new snapshot for fresh data. Use one primary key
+per table and explicit paths of up to eight edges. Select up to eight
+fields, eight equality filters and an optional integer sum. The compiler
+supports integer and text plus PostgreSQL fixed-width character and UUID
+keys. Preserve native padding. Null output values, non-integral measures
+and oversize results stop execution. An empty grouped result stays empty.
+The row limit defaults to 100 and can be raised to 1,000. Validation can
+scan the fact table. SQLite text primary keys also incur a duplicate check
+under the join column's collation, which can differ from the index's.
+PostgreSQL rejects composite keys even if a component has a user-defined
+type. To check this on a disposable database, try a dimension with
+`PRIMARY KEY (id, region)` where `region` is an enum. Joining one order
+worth 100 by `id` to two matching versions would count 200. The compiler
+must reject this target before execution. A row cap does not bound intermediate work or bytes.
+
+The host owns catalog versioning, evidence currency and DB identity.
+Record the data snapshot separately if a result needs an audit trail.
+The receipt checks bracket the read. They cannot atomically lock external
+permissions, the graph and the data source together. See
+[ADR-0245](decisions/ADR-0245-verified-sql.md).

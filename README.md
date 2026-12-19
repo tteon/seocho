@@ -24,6 +24,15 @@ without being the current CEO.
 (Person) ─ FOUNDED ──▶ (Company)       Who started it?
 ```
 
+## Share a definition across agents
+
+When a team asks for *revenue by region*, whose region counts? One agent
+proposes the buyer's region. Another verifies the relationship, unit and
+filters. A third can [reuse the reviewed definition](examples/verified_report.py)
+for a new year. SEOCHO checks that the approval still holds and SQL
+recalculates the total from the current snapshot. Structured follow-ups
+need no model call. See the [routing contract](docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reuse-a-reviewed-sql-report).
+
 ## See a correction take effect
 
 For a reviewed change to a remembered definition, try [the ontology memory example](examples/agent_memory/ontology_demo.py).

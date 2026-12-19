@@ -10,7 +10,8 @@ can display `.github/README.md` as the repository overview, which would hide the
 product-first root `README.md`.
 
 Basic CI includes offline checks for the opt-in ontology memory SDK and
-authenticated router. The [disposable database check](AGENT_MEMORY.md#isolated-service)
+authenticated router. It exercises reviewed report reuse and bounded SQL routing
+with local SQLite fixtures. The [disposable database check](AGENT_MEMORY.md#isolated-service)
 runs separately and requires local Docker images.
 
 ## What Belongs In `.github/`

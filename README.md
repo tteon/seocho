@@ -1,41 +1,72 @@
 # SEOCHO
 
-**Graph memory for AI agents, with an ontology you can inspect.**
+**Graph memory for agents that share and recheck business definitions.**
 
-[![PyPI](https://img.shields.io/pypi/v/seocho)](https://pypi.org/project/seocho/)
-[![Python](https://img.shields.io/pypi/pyversions/seocho)](https://pypi.org/project/seocho/)
+[![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![Status: Alpha](https://img.shields.io/badge/status-alpha-orange.svg)](https://github.com/tteon/seocho/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-[Quickstart](QUICKSTART.md) · [Documentation](docs/README.md) ·
-[Memory design](docs/AGENT_MEMORY.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
+[Quickstart](QUICKSTART.md) · [Auto Ontology](examples/auto_ontology/README.md) ·
+[Documentation](docs/README.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
 
-*Who leads Acme Corp?* A directory names Alex Kim. A board note corrects the
-record to Jane Park. What should an agent say while its search index still
-points to Alex?
+*Revenue by region* can mean the buyer's region or the seller's. Both
+queries can produce the same grand total. How does the next agent know
+which one the team approved?
 
-SEOCHO gives you a schema for the facts an agent can store, a graph to
-query, and tools to inspect the evidence behind an answer. For this
-question the relationship matters. A founder can appear in both documents
-without being the current CEO.
+SEOCHO is a standalone Python SDK. An ontology names the entities and
+relationships. A reviewer can approve a definition with its sources and
+allowed changes. Another agent can check that approval before running a
+new query. SQL computes the answer from the current data.
 
-```text
-(Person) ── CEO_OF ──▶ (Company)       Who leads the company?
-(Person) ─ FOUNDED ──▶ (Company)       Who started it?
+## Try it without a server
+
+Use [uv](https://docs.astral.sh/uv/) and the **main** branch. No other
+branch, model key, graph server or Auto Ontology installation is required.
+The [PyPI 0.6.0 wheel](https://pypi.org/project/seocho/0.6.0/) predates this demo and the agent memory API.
+
+```bash
+git clone --depth 1 --branch main https://github.com/tteon/seocho.git
+cd seocho
+uv run --locked --python 3.12 seocho demo
 ```
 
-## Share a definition across agents
+```text
+Offline demo | SQLite sample data | three scripted agent roles
+Analyst and reviewer agreed on buyer region for small accounts.
+2024  east  200 USD  sql
+2025  east  30 USD  memory_sql_revised
+Follow-up by assistant | 2 receipt checks, 0 model calls
+Approval withdrawn | answer withheld
+```
 
-When a team asks for *revenue by region*, whose region counts? One agent
-proposes the buyer's region. Another verifies the relationship, unit and
-filters. A third can [reuse the reviewed definition](examples/verified_report.py)
-for a new year. SEOCHO checks that the approval still holds and SQL
-recalculates the total from the current snapshot. Structured follow-ups
-need no model call. See the [routing contract](docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reuse-a-reviewed-sql-report).
+The analyst and reviewer allow one change, from 2024 to 2025. The
+assistant checks the approval before and after running SQL. Once the
+reviewer withdraws it, the assistant's copy stops working. This is a
+deterministic example with in-memory state. The two rows come from
+different years in the same sample database.
+
+[Inspect the Python calls](examples/verified_report.py) ·
+[See the schema and review](src/seocho/cli/demo.py) ·
+[Read the routing rules](docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reuse-a-reviewed-sql-report)
+
+## Choose your next step
+
+| I want to… | Start here | What I need |
+|---|---|---|
+| Reuse a reviewed report | [Python example](examples/verified_report.py) | The checkout above |
+| Follow a correction back to its source | [Memory example](#see-a-correction-take-effect) | The checkout above |
+| Use NVIDIA Auto Ontology | [Import audit and metric adapter](examples/auto_ontology/README.md) | AO server dependencies for the audit, PostgreSQL for the metric sample |
+| Ask about my documents | [Live project](QUICKSTART.md#2-create-and-run-a-project) | Provider access and a dedicated graph database |
+| Serve other clients | [HTTP runtime](docs/RUNTIME_DEPLOYMENT.md) | A configured service and access policy |
+
+**Coming from Auto Ontology?** The optional examples run in your host
+application. Check which relationship paths survived an Ossie conversion
+or supply a reviewed metric to SEOCHO. Neither project automatically loads
+the other. The audit reports ambiguous paths and leaves the choice to you.
 
 ## See a correction take effect
 
-For a reviewed change to a remembered definition, try [the ontology memory example](examples/agent_memory/ontology_demo.py).
+A directory names Alex Kim as CEO. A board note corrects the record to Jane Park.
 Use [structured facts and evidence queries](docs/AGENT_MEMORY.md#using-the-client)
 to check an answer again before another agent reuses it.
 
@@ -43,8 +74,6 @@ Run the [offline example](examples/agent_memory/receipt.py) from a source
 checkout with [uv](https://docs.astral.sh/uv/). It needs no API key or database.
 
 ```bash
-git clone https://github.com/tteon/seocho.git
-cd seocho
 uv run --locked --python 3.12 python examples/agent_memory/receipt.py
 ```
 
@@ -61,14 +90,13 @@ revisions and graph progress are fixtures. [See the contract and its limits](doc
 
 ## Try the CLI
 
-With Python 3.12 and uv, start in an empty directory.
+To inspect a document project, run these commands at the checkout root.
 
 ```bash
-uv venv --python 3.12
+uv sync --locked --python 3.12 --extra local
 source .venv/bin/activate
-uv pip install "seocho[local]"
-seocho new hello-seocho
-cd hello-seocho
+seocho new ../hello-seocho
+cd ../hello-seocho
 MARA_API_KEY=offline-example seocho run --dry-run
 ```
 
@@ -116,7 +144,7 @@ Evidence varies by query path. If support is unreported, check the source
 before using the answer. For local generation of parameterized Cypher,
 see [Text2Cypher](docs/QUERY_ARCHITECTURE.md#text2cypher-in-the-local-sdk).
 
-## Choose an integration
+## More integrations
 
 | Goal | Start with | What to check |
 |---|---|---|

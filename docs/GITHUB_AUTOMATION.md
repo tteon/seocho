@@ -9,6 +9,10 @@ This guide intentionally lives under `docs/`, not `.github/README.md`. GitHub
 can display `.github/README.md` as the repository overview, which would hide the
 product-first root `README.md`.
 
+Basic CI first runs `uv run --locked --isolated seocho demo` on each
+supported Python version. The isolated environment has only core dependencies.
+The demo must withhold the answer when the reviewer withdraws approval.
+
 Basic CI includes offline checks for the opt-in ontology memory SDK and
 authenticated router. It exercises reviewed report reuse and bounded SQL routing
 with local SQLite fixtures. It also checks request-local draft isolation and

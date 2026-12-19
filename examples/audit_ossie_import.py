@@ -1,22 +1,10 @@
-"""Run in an Auto Ontology environment with SEOCHO installed. No DB writes."""
+"""Run in an Auto Ontology environment with SEOCHO on the Python path. No DB writes."""
 
 import argparse
 import json
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
-
-import yaml
-from auto_ontology.server.model_interchange.schemas import AutoOntologyModelDocument
-from ossie_nvidia_auto_ontology import convert_ossie_to_auto_ontology
-
-from seocho.semantic_layer.ossie_import import ImportAudit, Reference
-
-
-def native(content: str) -> dict[str, Any]:
-    # Apply AO defaults, including use_in_join_paths, through its own schema.
-    doc = AutoOntologyModelDocument.model_validate(yaml.safe_load(content))
-    return doc.model_dump(mode="json")
 
 
 def main() -> None:
@@ -27,6 +15,26 @@ def main() -> None:
     parser.add_argument("attribute")
     parser.add_argument("--exported", type=Path, help="Matching AO native export")
     args = parser.parse_args()
+    try:
+        import yaml
+        from ossie_nvidia_auto_ontology import convert_ossie_to_auto_ontology
+
+        from seocho.semantic_layer.ossie_import import ImportAudit, Reference
+        from auto_ontology.server.model_interchange.schemas import (
+            AutoOntologyModelDocument,
+        )
+    except ModuleNotFoundError as exc:
+        parser.error(
+            f"Missing {exc.name}. Use the Auto Ontology server environment with "
+            "its NVIDIA Ossie converter and the SEOCHO source checkout. "
+            "See examples/auto_ontology/README.md."
+        )
+
+    def native(content: str) -> dict[str, Any]:
+        # Apply AO defaults, including use_in_join_paths, through its own schema.
+        doc = AutoOntologyModelDocument.model_validate(yaml.safe_load(content))
+        return doc.model_dump(mode="json")
+
     source = yaml.safe_load(args.source.read_text(encoding="utf-8"))
     model = source
     if "ontology_mappings" in source:

@@ -1,9 +1,15 @@
 ---
 title: Examples
-description: Runtime-first examples for ingesting data and querying SEOCHO.
+description: Try reviewed reports, NVIDIA Auto Ontology and the SEOCHO runtime.
 ---
 
 # Examples
+
+From [SEOCHO main](https://github.com/tteon/seocho), run
+`uv run --locked --python 3.12 seocho demo` for a reviewed SQL report.
+It uses local sample data. For an existing NVIDIA Auto Ontology project,
+see the [import audit and metric adapter](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md).
+The following HTTP examples require a running service.
 
 ## 1. Raw Records to a Graph Target
 

@@ -9,9 +9,10 @@ read first, and which words matter before you go deeper.
 
 | Goal | Read | You are done when |
 |---|---|---|
+| Run SEOCHO without services | [Quickstart](../QUICKSTART.md) | you see SQL recompute revenue and the agent withhold an answer after approval is withdrawn |
+| Integrate NVIDIA Auto Ontology | [Host examples](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md) | you can distinguish an ambiguous Ossie import from a reviewed metric query |
 | Follow a corrected fact | [Agent memory](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md) | you can explain which revision, relationship and source support an answer |
 | Understand the idea | [Why SEOCHO](WHY_SEOCHO.md) | you can explain ontology-aligned graph memory in one paragraph |
-| Run the smallest example | [Quickstart](../QUICKSTART.md) | you can define one ontology, add text, and ask one question |
 | Use Python directly | [Python SDK](PYTHON_INTERFACE_QUICKSTART.md) | you know when to use local, remote, or explicit backend mode |
 | Bring files and connectors | [Bring Your Data](APPLY_YOUR_DATA.md) -> [Connectors](https://github.com/tteon/seocho/blob/main/docs/CONNECTORS.md) | you know how records from your tools enter the graph |
 | Run a service | [Runtime Deployment](RUNTIME_DEPLOYMENT.md) | you can start the API, UI, and graph services |

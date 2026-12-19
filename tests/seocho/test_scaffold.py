@@ -12,6 +12,9 @@ def test_create_sample_project_is_runnable_config(tmp_path) -> None:
 
     result = create_sample_project(target)
 
+    guide = (target / "README.md").read_text(encoding="utf-8")
+    assert "MARA_API_KEY=offline-example seocho run --dry-run" in guide
+    assert "export MARA_API_KEY" not in guide
     assert result.path == target
     assert (target / "schema.yaml").exists()
     assert (target / "docs" / "acme.md").exists()

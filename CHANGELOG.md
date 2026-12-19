@@ -5,6 +5,12 @@ All notable changes to this project are documented here. Versioning follows
 
 ## [Unreleased]
 
+### Added
+- Run `seocho demo` to try a reviewed SQL report offline. The
+  [Auto Ontology examples](examples/auto_ontology/README.md) show how to
+  inspect ambiguous paths or connect a certified PostgreSQL metric.
+  Development builds use `0.7.0.dev0` to distinguish these APIs from 0.6.0.
+
 ### Changed
 - Local structured queries skip answer synthesis on a validation rejection or
   an empty read. Check `answer_source` to distinguish the two outcomes.

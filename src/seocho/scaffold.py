@@ -121,16 +121,17 @@ This directory is a runnable SEOCHO sample project. It has:
 ## Run
 
 ```bash
-export MARA_API_KEY=...
-seocho run --dry-run
-seocho run
+MARA_API_KEY=offline-example seocho run --dry-run
 ```
 
-From a repository checkout, use `uv run seocho ...` instead of `seocho ...`.
+Run this in a shell where the SEOCHO environment is active.
 
-The run requires a DozerDB or Neo4j Bolt graph endpoint. Configure its URI,
-credentials and an existing target database in `seocho.run.yaml`. The generated
-report lands under `runs/`; inspect its status and diagnostics before interpreting
+The dry run checks configuration only. The placeholder applies to this
+command in a POSIX shell. For a live run, supply a real provider key and
+a dedicated DozerDB or Neo4j Bolt graph endpoint. Configure its URI,
+credentials and an existing target database in `seocho.run.yaml`.
+Run `seocho run` only when ready for graph writes and possible provider charges.
+The report lands under `runs/`. Inspect its status and diagnostics before interpreting
 answer quality. For isolated experiments, use `seocho run --no-track`.
 
 ## Try Edits

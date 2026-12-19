@@ -41,9 +41,7 @@ def handle(args: argparse.Namespace) -> int:
     print()
     print("Next:")
     print(f"  cd {result.path}")
-    print("  export MARA_API_KEY=...")
-    print("  seocho run --dry-run")
-    print("  seocho run")
-    print()
-    print("From a repository checkout, prefix commands with: uv run")
+    print("  MARA_API_KEY=offline-example seocho run --dry-run")
+    print("For a live run, configure your provider and a dedicated graph first.")
+    print("  seocho run  # writes to the graph and may incur model charges")
     return 0

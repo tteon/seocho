@@ -546,8 +546,10 @@ For additional context, use `select_evidence(ranked, visible)` with up to
 six distinct visible IDs. Supply a scoped `dependencies` reader only for
 questions that need linked definitions. At most three lexical anchors
 are expanded, inspecting at most five children each. Skip hidden IDs,
-preserve anchor order and fill remaining slots from the ranking. An
-absent reader or a limit of three or less skips graph access. The host
+preserve anchor order and fill remaining slots from the ranking. With a
+limit above three, links may fill spare slots even if only one lexical
+match was found. An absent reader or a limit of three or less skips
+graph access. The host
 must bound bytes, tokens and reader cost separately. A linked candidate
 can displace a useful lexical match. It never confirms a role.
 

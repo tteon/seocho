@@ -116,3 +116,17 @@ def test_cannot_transfer_partial_state(other: Turn) -> None:
     with pytest.raises(Clarify):
         take(slot, other)
     assert take(slot) == "original"
+
+
+@pytest.mark.parametrize("ranked", [(1,), (1, 2), (1, 2, 3), (1, 2, 3, 4)])
+def test_short_ranking_can_use_unfilled_slots(ranked: tuple[int, ...]) -> None:
+    visible = frozenset(range(1, 9))
+
+    def links(k: int) -> tuple[int, ...]:
+        return (9, 4, 4, 5, 6) if k == 1 else ()
+
+    assert select_evidence(ranked, visible) == ranked
+    assert select_evidence(ranked, visible, limit=3, dependencies=links) == ranked[:3]
+    expected = (*ranked[:3], 4, 5, 6)
+    assert select_evidence(ranked, visible, dependencies=links) == expected
+    assert select_evidence(ranked, visible, limit=4, dependencies=links) == expected[:4]

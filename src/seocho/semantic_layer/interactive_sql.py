@@ -38,17 +38,16 @@ def select_evidence(
         or not visible.issuperset(ranked)
     ):
         raise Clarify("expected distinct visible evidence")
-    size = min(limit, len(ranked))
-    if size <= 3 or dependencies is None:
-        return ranked[:size]
+    if limit <= 3 or dependencies is None:
+        return ranked[:limit]
     selected = list(ranked[:3])
     for root in ranked[:3]:
         for key in islice(dependencies(root), 5):
             if type(key) in (str, int) and key in visible and key not in selected:
                 selected.append(key)
-                if len(selected) == size:
+                if len(selected) == limit:
                     return tuple(selected)
-    return tuple(dict.fromkeys(selected + list(ranked)))[:size]
+    return tuple(dict.fromkeys(selected + list(ranked)))[:limit]
 
 
 @dataclass(frozen=True)

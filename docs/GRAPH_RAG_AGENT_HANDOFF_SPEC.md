@@ -375,3 +375,76 @@ issuing a new receipt. A replacement invalidates the previous reference
 even if the value stays equal. Treat empty responses as a stop signal.
 Read the envelope status before retrying a stale projection. See the
 [client and isolated service](AGENT_MEMORY.md#using-the-client).
+
+## Reuse a reviewed SQL report
+
+Run `uv run python examples/verified_report.py`. A sales analyst defines
+revenue by buyer region for small accounts. A reviewer confirms the
+relationship path, sale grain, USD unit, filters and ordered output.
+An assistant changes just the year. The example prints 200 for 2024
+and 30 for 2025 using a local SQLite snapshot.
+
+Use `seocho.semantic_layer.sql_router.Router.run` with an authenticated
+scope, authorized connection, immutable dataset catalog and independently
+specified output names and types. The host picks exactly one input.
+
+| Request | Work done | Model calls | Logical receipt checks |
+| --- | --- | ---: | ---: |
+| `plan` | Compile an explicit host plan | 0 | 0 |
+| `previous` with optional `changes` | Read, verify, compile, execute and recheck | 0 | 2 |
+| `menu` | Validate 2–8 alternatives and request one index | At most 1 | 0 |
+
+This is a typed interface. The host resolves intent, approves every plan
+and edit, and provides the output independently of model suggestions.
+Never downgrade a failed reference to a direct plan. Never accept plans,
+catalogs, SQL, receipts or credentials from untrusted clients.
+
+### Publish and reuse
+
+Register the `sql_handoff.RULE` binding in an approved ontology.
+Call `Handoff.propose`, sync the projection, then have an independent
+reviewer call `approve` with a separately checked plan, output and
+evidence reference. Sync again before sharing the opaque key. Keep
+`Reviewed.to_json()` in a protected host store and restore its exact
+string with `Reviewed.from_json()`. The example uses an in-process
+mapping. The host provides persistence and retention. Protect filters,
+identities, evidence, prompts, changes and results from logs.
+
+Use `Change("year", 2024, 2025)` to replace a filter or an explicit
+`None` after value to remove it. The host must authorize any broadening.
+Keep mandatory access constraints in the database. Adding a filter needs
+a new plan. Each edit starts at the saved definition. The returned
+`prior_receipt` covers that definition only. Check `applied_changes`,
+`effective_plan` and the new rows separately. To retire a definition call `withdraw`
+and sync. Never reuse a result after its authorization expires.
+
+### Model and execution limits
+
+The default budget disables models. To enable selection, pass a trusted
+`Selector` and a positive `Budget` for calls, input and output tokens.
+Supply only authorized, redacted questions and labels. Use the optional
+`Menu.previous_question` field to distinguish a previous turn from the
+current instruction. The adapter must account for the full chat template,
+set a timeout, cap generation and turn retries off. Provider usage is
+checked again on return. Inspect `choice_index` against the original
+menu. A well-formed index can still express the wrong choice. Use a
+fresh `Usage` object to inspect failed attempts. Ask for clarification
+on ambiguity, invalid bindings, a stale receipt or an exceeded budget.
+
+SQLite requires a transaction with `query_only` enabled on `main`.
+PostgreSQL requires a read-only repeatable-read or serializable
+transaction on `public`. Supply a trusted search path, statement timeout,
+scoped privileges and a new snapshot for fresh data. Use one primary key
+per table and explicit paths of up to eight edges. Select up to eight
+fields, eight equality filters and an optional integer sum. The compiler
+supports integer and text plus PostgreSQL fixed-width character and UUID
+keys. Preserve native padding. Null output values, non-integral measures
+and oversize results stop execution. An empty grouped result stays empty.
+The row limit defaults to 100 and can be raised to 1,000. Validation can
+scan the fact table. A row cap does not bound intermediate work or bytes.
+
+The host owns catalog versioning, evidence currency and DB identity.
+Record the data snapshot separately if a result needs an audit trail.
+The receipt checks bracket the read. They cannot atomically lock external
+permissions, the graph and the data source together. See
+[ADR-0245](decisions/ADR-0245-verified-sql.md).

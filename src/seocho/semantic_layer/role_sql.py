@@ -34,7 +34,7 @@ class Field:
     table: str
     column: str
     role: tuple[str, ...]
-    kind: Literal["TEXT", "INTEGER"]
+    kind: Literal["TEXT", "INTEGER", "CHAR", "UUID"]
     evidence: str
 
 
@@ -85,6 +85,67 @@ class Compiled:
     paths: tuple[tuple[str, ...], ...]
 
 
+def _bind_fields(
+    cat: Catalog,
+    base: str,
+    fields: tuple[Field, ...],
+    sqltype: Callable[[str, str], str],
+    namespace: Literal["main", "public"],
+    require_target: Callable[[str, str], None] | None = None,
+) -> tuple[tuple[str, ...], list[str], tuple[tuple[str, ...], ...]]:
+    # Only identical role prefixes reuse aliases. Preserve co-occurrence before dedup.
+    nodes: dict[tuple[str, ...], tuple[str, str]] = {(): ("a0", base)}
+    joins = []
+    kinds = (
+        ("TEXT", "INTEGER", "CHAR", "UUID")
+        if namespace == "public"
+        else ("TEXT", "INTEGER")
+    )
+
+    def bind(field: Field) -> str:
+        path: tuple[str, ...] = ()
+        if len(field.role) > 8:
+            raise Clarify("path too long")
+        seen = {base}
+        for role in field.role:
+            edge = cat.edges.get(role)
+            alias, table = nodes[path]
+            if not edge or edge.source != table or edge.target in seen:
+                raise Clarify("invalid role chain")
+            seen.add(edge.target)
+            path += (role,)
+            if path in nodes:
+                continue
+            if sqltype(table, edge.key) not in kinds or sqltype(
+                table, edge.key
+            ) != sqltype(edge.target, edge.ref):
+                raise Clarify("join type")
+            if require_target:
+                require_target(edge.target, edge.ref)
+            nxt = f"a{len(nodes)}"
+            nodes[path] = (nxt, edge.target)
+            left = f"{alias}.{ident(edge.key)}"
+            right = f"{nxt}.{ident(edge.ref)}"
+            if require_target:
+                # Match using the unique target key's collation.
+                left, right = right, left
+            joins.append(
+                f"LEFT JOIN {namespace}.{ident(edge.target)} AS {nxt} ON "
+                f"{left} = {right}"
+            )
+        alias, table = nodes[path]
+        if (
+            table != field.table
+            or field.kind not in kinds
+            or sqltype(table, field.column) != field.kind
+        ):
+            raise Clarify("unresolved role or wrong field type")
+        return f"{alias}.{ident(field.column)}"
+
+    columns = tuple(bind(field) for field in fields)
+    return columns, joins, tuple(nodes)[1:]
+
+
 def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compiled:
     """Trusted immutable catalog and caller-scoped DB. One equality predicate."""
     if not cat.version or cat.version != plan.version:
@@ -131,44 +192,7 @@ def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compile
         f"SELECT 1 FROM main.{ident(base)} WHERE typeof({ident(metric.column)}) <> 'integer' LIMIT 1"
     ).fetchone():
         raise Clarify("non-integral or null measure")
-    # Only identical role prefixes reuse aliases. Preserve co-occurrence before dedup.
-    nodes: dict[tuple[str, ...], tuple[str, str]] = {(): ("a0", base)}
-    joins = []
-
-    def bind(field: Field) -> str:
-        path: tuple[str, ...] = ()
-        if len(field.role) > 8:
-            raise Clarify("path too long")
-        seen = {base}
-        for role in field.role:
-            edge = cat.edges.get(role)
-            alias, table = nodes[path]
-            if not edge or edge.source != table or edge.target in seen:
-                raise Clarify("invalid role chain")
-            seen.add(edge.target)
-            path += (role,)
-            if path in nodes:
-                continue
-            if sqltype(table, edge.key) not in ("TEXT", "INTEGER") or sqltype(
-                table, edge.key
-            ) != sqltype(edge.target, edge.ref):
-                raise Clarify("join type")
-            nxt = f"a{len(nodes)}"
-            nodes[path] = (nxt, edge.target)
-            joins.append(
-                f"LEFT JOIN main.{ident(edge.target)} AS {nxt} ON "
-                f"{alias}.{ident(edge.key)} = {nxt}.{ident(edge.ref)}"
-            )
-        alias, table = nodes[path]
-        if (
-            table != field.table
-            or field.kind not in ("TEXT", "INTEGER")
-            or sqltype(table, field.column) != field.kind
-        ):
-            raise Clarify("unresolved role or wrong field type")
-        return f"{alias}.{ident(field.column)}"
-
-    group, where = bind(dim), bind(cond)
+    (group, where), joins, paths = _bind_fields(cat, base, (dim, cond), sqltype, "main")
     sql = (
         f"WITH facts AS (SELECT DISTINCT a0.{ident(metric.key)} AS fact_id, "
         f"{group} AS dimension, a0.{ident(metric.column)} AS amount "
@@ -179,7 +203,7 @@ def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compile
     )
     args = (plan.value,)
     db.execute("EXPLAIN QUERY PLAN " + sql, args).fetchall()
-    return Compiled(sql, args, tuple(nodes)[1:])
+    return Compiled(sql, args, paths)
 
 
 @dataclass(frozen=True)

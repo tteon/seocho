@@ -2,6 +2,9 @@
 
 ## 2026-12-19
 
+- [Proposed] [ADR-0245](ADR-0245-verified-sql.md)
+  - let agents reuse reviewed report definitions and execute fresh SQL
+
 - [Proposed] [ADR-0244](ADR-0244-role-sql.md)
   - share relationship prefixes and preserve fact identity in an optional SQLite metric
 

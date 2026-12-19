@@ -155,7 +155,12 @@ class _Schema:
             return "CAST(%s AS pg_catalog.uuid)"
         return self.marker
 
-    def primary(self, table: str, key: str) -> None:
+    def primary(self, table: str, key: str | tuple[str, ...]) -> None:
+        if isinstance(key, tuple):
+            pk = {c for c, (_, primary) in self.columns(table).items() if primary}
+            if self.namespace != "public" or len(key) != len(pk) or set(key) != pk:
+                raise Clarify("expected the complete target primary key")
+            return
         kind = self.kind(table, key)
         if [c for c, (_, pk) in self.columns(table).items() if pk] != [key]:
             raise Clarify("a single primary key is required for each role")

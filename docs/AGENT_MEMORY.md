@@ -209,6 +209,26 @@ The reader must ask the same scoped question with the reference and satisfy
 current access, vocabulary and evidence checks, even on a historical read.
 For a correction use a new request ID and explicitly list replaced revisions.
 
+### Archiving many local facts
+
+Each archive in `InMemoryGraph` scans all projected keys. When a local
+application frequently archives a few slots in a large workspace, start a
+fresh journal with the optional slot index.
+
+```python
+from seocho.memory.agent import IndexedMemoryGraph, InMemoryJournal, OntologyAgent
+
+agent = OntologyAgent(InMemoryJournal(), IndexedMemoryGraph(), access)
+```
+
+The index groups revisions by workspace and memory ID. An archive visits
+only that slot and removes revisions strictly before the archive sequence.
+A second revision allocates a sequence map. A slot with many revisions can
+still require a large scan. Both local graphs are volatile. Keep the same
+graph for the lifetime of the journal. Replacing a projection after sync
+can leave the new one empty because the journal already advanced its cursor.
+Use the agent for reads and writes. The index has no public `paths` mapping.
+
 ### Isolated service
 
 Run `python -m examples.agent_memory.live` on Linux from a source checkout

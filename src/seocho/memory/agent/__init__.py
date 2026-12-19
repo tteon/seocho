@@ -15,7 +15,7 @@ from .journal import InMemoryJournal
 from .vocabulary import OntologyMemory, Term, Vocabulary, decode, encode
 from .working import WorkingMemory
 
-from .graph import InMemoryGraph, DozerGraph
+from .graph import InMemoryGraph, DozerGraph, IndexedMemoryGraph
 from .service import OntologyAgent
 from .postgres import PostgresJournal, PostgresWorkingMemory
 
@@ -24,6 +24,7 @@ __all__ = [
     "PostgresWorkingMemory",
     "OntologyAgent",
     "InMemoryGraph",
+    "IndexedMemoryGraph",
     "DozerGraph",
     "Access",
     "Answer",

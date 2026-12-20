@@ -121,3 +121,22 @@ mod tests {
         assert_eq!(m[0][1], m[1][0]); // symmetric
     }
 }
+
+/// Native storage exclusively owned by the embedding scorer that prepared it.
+#[pyclass(frozen, module = "seocho_core._native")]
+pub struct CandidateMatrix(seocho_query::CandidateMatrix);
+
+#[pymethods]
+impl CandidateMatrix {
+    #[new]
+    fn new(py: Python<'_>, rows: Vec<Vec<f64>>) -> PyResult<Self> {
+        py.allow_threads(move || seocho_query::CandidateMatrix::new(&rows))
+            .map(Self)
+            .map_err(rank_error)
+    }
+
+    fn scores(&self, py: Python<'_>, query: Vec<f64>) -> PyResult<Vec<f64>> {
+        py.allow_threads(move || self.0.scores(&query))
+            .map_err(rank_error)
+    }
+}

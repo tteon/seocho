@@ -2,6 +2,9 @@
 
 ## 2026-12-20
 
+- [Proposed] [ADR-0248](ADR-0248-reviewed-inference.md)
+  - verify a reviewed relationship with SQL and check competing paths offline
+
 - [Proposed] [ADR-0247](ADR-0247-scoped-aggregate-routing.md)
   - select one approved graph replica per required partition and withhold incomplete sums
 

@@ -1,14 +1,15 @@
 """Last-writer-wins-with-timestamps on graph writes (seocho-4rg, Lamport).
 
 Offline: writes stamp _writer_ts/_writer_agent and the MERGE carries the LWW
-guard. Live (DozerDB, skipped without it): a stale write cannot clobber a node
-that already carries a newer _writer_ts — the ordering primitive the
-reflection/escalation retry loop assumes.
+guard. Live tests use the same disposable DozerDB settings as seochod's
+Bolt tests (SEOCHOD_IT_BOLT_URI, SEOCHOD_IT_BOLT_PASSWORD, optional
+SEOCHOD_IT_BOLT_USER). Set SEOCHOD_IT_REQUIRE=1 to forbid skipping.
 """
 
 from __future__ import annotations
 
 import os
+from uuid import uuid4
 
 import pytest
 
@@ -142,47 +143,49 @@ def test_relationship_write_uses_typed_endpoints_when_declared():
 
 
 # --------------------------------------------------------------------------- #
-# Live (DozerDB) — stale write is ignored
+# Live (DozerDB) — timestamp ordering in a single workspace
 # --------------------------------------------------------------------------- #
 
-def _live_store():
-    pw = os.getenv("NEO4J_PASSWORD", "seocho-dev")
-    uri = os.getenv("NEO4J_URI", "bolt://localhost:7687")
-    try:
-        store = Neo4jGraphStore(uri, os.getenv("NEO4J_USER", "neo4j"), pw)
-        with store._driver.session(database="neo4j") as s:
-            s.run("RETURN 1").single()
-        return store
-    except Exception:
-        return None
-
-
 @pytest.mark.integration
-def test_stale_write_does_not_clobber_newer_live():
-    store = _live_store()
-    if store is None:
-        pytest.skip("DozerDB not reachable")
+@pytest.mark.parametrize(
+    ("seed_ts", "expected"), [(0.0, "new"), (9e18, "keep")], ids=["fresh", "stale"]
+)
+def test_graph_writer_timestamp_order_live(
+    monkeypatch: pytest.MonkeyPatch, seed_ts: float, expected: str
+) -> None:
+    uri = os.getenv("SEOCHOD_IT_BOLT_URI")
+    password = os.getenv("SEOCHOD_IT_BOLT_PASSWORD")
+    if not uri or not password:
+        message = "set SEOCHOD_IT_BOLT_URI and SEOCHOD_IT_BOLT_PASSWORD for a disposable DozerDB"
+        if os.getenv("SEOCHOD_IT_REQUIRE") == "1":
+            pytest.fail(message)
+        pytest.skip(message)
+    # Exercise the Python writer even on hosts configured for seochod.
+    monkeypatch.delenv("SEOCHO_RUST_PROJECTOR_SOCKET", raising=False)
+    nid = f"lww_{uuid4().hex}"
+    workspace = "lww-test"
     db = "neo4j"
-    nid = "lww_itest_node"
-    try:
-        # seed a node with a FAR-FUTURE writer ts + sentinel value
-        with store._driver.session(database=db) as s:
-            s.run(
-                "MERGE (n:_LWWTest {id:$id}) SET n._writer_ts=9e18, n.v='keep', n._source_id='lww'",
-                id=nid,
-            )
-        # a normal write (now << 9e18) must NOT overwrite v
-        store.write(
-            [{"id": nid, "label": "_LWWTest", "properties": {"v": "clobbered"}}],
-            [], database=db, source_id="lww",
-        )
-        with store._driver.session(database=db) as s:
-            v = s.run("MATCH (n:_LWWTest {id:$id}) RETURN n.v AS v", id=nid).single()["v"]
-        assert v == "keep", f"stale write clobbered a newer node: v={v!r}"
-    finally:
-        with store._driver.session(database=db) as s:
-            s.run("MATCH (n:_LWWTest {id:$id}) DETACH DELETE n", id=nid)
-        store.close()
+    with Neo4jGraphStore(uri, os.getenv("SEOCHOD_IT_BOLT_USER", "neo4j"), password) as store:
+        with store._driver.session(database=db) as session:
+            try:
+                session.run(
+                    "CREATE (:_LWWTest {id:$id, _workspace_id:$ws, _writer_ts:$ts, v:'keep'})",
+                    id=nid, ws=workspace, ts=seed_ts,
+                ).consume()
+                result = store.write(
+                    [{"id": nid, "label": "_LWWTest", "properties": {"v": "new"}}],
+                    [], database=db, workspace_id=workspace, source_id="lww",
+                )
+                assert result["errors"] == []
+                assert result["nodes_created"] == 0
+                # Match on the unique test ID alone to catch a second workspace.
+                row = session.run(
+                    "MATCH (n:_LWWTest {id:$id}) RETURN n._workspace_id AS ws, n.v AS v",
+                    id=nid,
+                ).single(strict=True)
+                assert (row["ws"], row["v"]) == (workspace, expected)
+            finally:
+                session.run("MATCH (n:_LWWTest {id:$id}) DELETE n", id=nid).consume()
 
 
 # --------------------------------------------------------------------------- #

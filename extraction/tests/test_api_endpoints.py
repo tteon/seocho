@@ -1429,3 +1429,57 @@ async def test_preflight_does_not_advertise_credentials(
     else:
         assert response.status_code == 400
     assert "access-control-allow-credentials" not in response.headers
+
+
+def test_graph_scope_distinguishes_omitted_from_empty(app_module, monkeypatch):
+    from extraction.config import DatabaseRegistry, GraphRegistry, GraphTarget
+
+    dbs = DatabaseRegistry()
+    graphs = GraphRegistry(dbs, [GraphTarget(graph_id="books", database="library")])
+    monkeypatch.setattr(app_module, "graph_registry", graphs)
+    monkeypatch.setattr(app_module, "db_registry", dbs)
+    assert app_module._resolve_graph_scope(None) == (["books"], ["library"])
+    for requested in ([], ["unknown"], ["kgfibo"], ["books", "unknown"]):
+        with pytest.raises(app_module.HTTPException) as caught:
+            app_module._resolve_graph_scope(requested)
+        assert caught.value.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_lifespan_runs_startup_once(app_module, monkeypatch):
+    startup = AsyncMock()
+    monkeypatch.setattr(app_module, "_startup", startup)
+    async with app_module.app.router.lifespan_context(app_module.app):
+        startup.assert_awaited_once()
+    startup.assert_awaited_once()
+
+
+def test_schema_obeys_resolved_scope(app_module, monkeypatch):
+    get_schema = MagicMock(return_value="ok")
+    monkeypatch.setattr(app_module, "get_schema_impl", get_schema)
+    wrapper = types.SimpleNamespace(context=app_module.ServerContext(
+        user_id="u", workspace_id="w", allowed_databases=["library"],
+    ))
+    assert "outside" in app_module.get_schema_tool(wrapper, database="foreign")
+    get_schema.assert_not_called()
+    assert app_module.get_schema_tool(wrapper, database="library") == "ok"
+
+
+def test_tools_default_only_to_the_single_allowed_database(app_module, monkeypatch):
+    get_schema = MagicMock(return_value="ok")
+    proxy = types.SimpleNamespace(query=MagicMock(return_value=[]))
+    monkeypatch.setattr(app_module, "get_schema_impl", get_schema)
+    monkeypatch.setattr(app_module, "query_proxy", proxy)
+    wrapper = types.SimpleNamespace(context=app_module.ServerContext(
+        user_id="u", workspace_id="w", allowed_databases=["library"],
+    ))
+    assert "outside" in app_module.execute_cypher_tool(wrapper, "RETURN 1", database="neo4j")
+    proxy.query.assert_not_called()
+    assert app_module.get_schema_tool(wrapper) == "ok"
+    get_schema.assert_called_once_with("library")
+    assert app_module.execute_cypher_tool(wrapper, "RETURN 1") == "[]"
+    assert proxy.query.call_args.args[0].database == "library"
+    wrapper.context.allowed_databases = ["library", "catalog"]
+    assert "specify" in app_module.get_schema_tool(wrapper).lower()
+    assert "specify" in app_module.execute_cypher_tool(wrapper, "RETURN 1").lower()
+    assert proxy.query.call_count == get_schema.call_count == 1

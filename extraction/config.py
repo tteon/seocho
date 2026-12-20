@@ -45,7 +45,7 @@ class DatabaseRegistry:
 
     def __init__(self):
         self._databases: set = {
-            "neo4j", "system", "kgnormal", "kgfibo", "agenttraces",
+            "neo4j", "system", "kgnormal", "agenttraces",
         }
 
     def register(self, db_name: str) -> None:
@@ -255,13 +255,6 @@ def _default_graph_targets() -> List[GraphTarget]:
             ontology_id="baseline",
             vocabulary_profile="vocabulary.v2",
             description="Baseline enterprise graph for general entity and relation retrieval.",
-        ),
-        GraphTarget(
-            graph_id="kgfibo",
-            database="kgfibo",
-            ontology_id="fibo",
-            vocabulary_profile="vocabulary.v2",
-            description="Financial ontology graph aligned to FIBO-style concepts.",
         ),
     ]
 

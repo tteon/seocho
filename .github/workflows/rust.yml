@@ -6,10 +6,18 @@ on:
       - main
     paths:
       - "rust/**"
+      - "src/seocho/ontology/lifecycle.py"
+      - "src/seocho/ontology/active_pointer.py"
+      - "src/seocho/ontology/__init__.py"
+      - "src/seocho/__init__.py"
       - ".github/workflows/rust.yml"
   pull_request:
     paths:
       - "rust/**"
+      - "src/seocho/ontology/lifecycle.py"
+      - "src/seocho/ontology/active_pointer.py"
+      - "src/seocho/ontology/__init__.py"
+      - "src/seocho/__init__.py"
       - ".github/workflows/rust.yml"
   workflow_dispatch:
 
@@ -28,6 +36,7 @@ jobs:
         working-directory: rust
     env:
       CARGO_TERM_COLOR: always
+      SEOCHO_LIFECYCLE_REQUIRE_PYTHON: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -53,7 +62,21 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
-      # The seochod live Bolt suite (tests/bolt_it.rs) skips without
-      # SEOCHOD_IT_BOLT_URI/SEOCHOD_IT_BOLT_PASSWORD; CI runs unit tests only.
-      - name: Test
-        run: cargo test --locked --workspace
+      - name: Test workspace offline
+        shell: bash
+        run: |
+          cargo test --locked --workspace -- --show-output | tee "$RUNNER_TEMP/workspace.log"
+          # libtest counts early returns as passes. List their diagnostics separately.
+          {
+            echo '### Runtime skips included in Cargo pass counts'
+            echo '```'
+            awk '/^SKIP |: skipped [(]/' "$RUNNER_TEMP/workspace.log"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build and verify the Python extension
+        run: |
+          python -m pip install --only-binary=:all: maturin==1.13.1
+          maturin build --locked -m crates/seocho-core/Cargo.toml -i python -o "$RUNNER_TEMP/wheels"
+          python -m pip install --no-index "$RUNNER_TEMP"/wheels/seocho_core-*.whl
+          python -I crates/seocho-core/python/tests/test_parity.py --require-native

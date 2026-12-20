@@ -39,6 +39,7 @@ it. Product documentation belongs in `README.md`, `docs/`, or `website/`.
 | Workflow | Local equivalent | Purpose |
 |---|---|---|
 | `.github/workflows/ci-basic.yml` | `bash scripts/ci/run_basic_ci.sh` | Required SDK/runtime quality gate across Python 3.10, 3.11, and 3.12. |
+| `.github/workflows/rust.yml` | From `rust/` run `cargo clippy --locked --workspace --all-targets -- -D warnings` and `SEOCHO_LIFECYCLE_REQUIRE_PYTHON=1 cargo test --locked --workspace -- --show-output` | Checks Rust, Python lifecycle compatibility and the installed CPython 3.12 extension. |
 | `.github/workflows/docs-consistency.yml` | `bash scripts/ci/check-doc-contracts.sh` | Checks repo-side docs contracts. |
 | `.github/workflows/docs-site-quality.yml` | `cd website && npm run build` plus site checks | Required docs/site quality gate for the tracked docs site and the live `seocho.blog` mirror contract. |
 | `.github/workflows/docs-website-sync-dispatch.yml` | n/a | Dispatches the `tteon/seocho-docs` mirror sync after docs changes land on `main` when `SEOCHO_BLOG_SYNC_TOKEN` is configured. |
@@ -70,6 +71,32 @@ can be blocked by a required-but-skipped workflow.
 The same gate is available as `make agent-check`. Workspace helper contracts
 are covered by `tests/seocho/test_coding_workspace.py`; local receipts remain
 untracked. See [Agent Workflow](AGENT_WORKFLOW.md).
+
+### Rust and Python coverage
+
+Basic CI includes offline tests for memory contracts, workspace isolation,
+lifecycle leases, shared memory and the Python projection client. The separate
+Rust workflow runs on changes under `rust/`, its workflow file and the Python
+modules loaded by the lifecycle replay. It also supports manual dispatch.
+It uses Rust 1.94.1 and Python 3.12. The current Python writer must run.
+The job summary lists runtime skips that Cargo counts as passes, including the
+optional historical writer and live Bolt tests when their inputs are absent.
+
+For the wheel check use a clean Python 3.12 virtual environment with
+`maturin==1.13.1` installed. From `rust/` run the following commands.
+
+```sh
+out=$(mktemp -d)
+maturin build --locked -m crates/seocho-core/Cargo.toml -i python -o "$out"
+python -m pip install --no-index "$out"/seocho_core-*.whl
+python -I crates/seocho-core/python/tests/test_parity.py --require-native
+```
+
+The test checks rule output against the same fixtures for both implementations
+and exercises batch scoring and matrix reuse through the installed extension.
+Run [live projections](../rust/crates/seochod/README.md#live-integration-tests)
+and [graph routing](GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reproduce-the-live-routing-test)
+separately against disposable databases.
 
 ## Contributor Intake
 

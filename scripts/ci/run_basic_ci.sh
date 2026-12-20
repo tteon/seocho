@@ -100,6 +100,11 @@ uv run pytest \
   tests/seocho/test_serving_image_hardening.py \
   tests/seocho/test_semantic_query_phase_a.py \
   extraction/tests/test_sdk_evaluation.py \
+  tests/seocho/test_agent_memory_contracts.py \
+  tests/seocho/test_ontology_lifecycle.py \
+  tests/seocho/test_graph_write_workspace_scoped_merge.py \
+  tests/seocho/test_seochod_projection.py \
+  extraction/tests/test_shared_memory.py \
   tests/seocho/test_agent_design.py \
   tests/seocho/test_benchmarking.py \
   tests/seocho/test_erb_edge_source.py \

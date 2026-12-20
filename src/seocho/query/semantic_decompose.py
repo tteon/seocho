@@ -28,13 +28,13 @@ from .ontology_grounding import ground
 _INTENTS = ("metric_lookup", "narrative_lookup", "other")
 
 DECOMPOSE_SYSTEM = (
-    "You convert a financial question into structured slots. You do NOT write "
+    "You convert a question into structured slots. You do NOT write "
     "queries. Return ONLY a JSON object with these keys:\n"
     '  "intent": one of ["metric_lookup","narrative_lookup","other"]\n'
     '  "metric_surface": the metric phrase copied from the question '
-    '(e.g. "total revenue", "net income"); "" if none\n'
-    '  "entity_surface": the company name or ticker copied from the question; "" if none\n'
-    '  "period": the fiscal period phrase (e.g. "FY2024", "fiscal year 2023"); "" if none\n'
+    '(e.g. "loans", "total revenue"); "" if none\n'
+    '  "entity_surface": the entity name or identifier copied from the question; "" if none\n'
+    '  "period": the period phrase (e.g. "2024", "Q3 2024", "FY2024"); "" if none\n'
     '  "aggregation": one of ["none","sum","avg","max","min","delta"]\n'
     "Rules: copy the user's wording for metric/entity — do NOT normalize or "
     "invent. Use metric_lookup when the question asks for a specific reported "
@@ -160,3 +160,22 @@ def decompose(
         return None, ObservationSlots(unresolved=("decompose_failed",))
     return qs, resolve_slots(qs, registry=registry, resolver=resolver,
                              scorer=scorer, threshold=threshold)
+
+
+def resolve_domain_slots(qs: QuerySlots, *, registry: ConceptRegistry, resolver: Any) -> ObservationSlots:
+    """Only exact aliases and a single year or quarter can drive a domain read."""
+    concept = registry.resolve_unique(qs.metric_surface) if qs.metric_surface else None
+    key = resolver.resolve(qs.entity_surface) if qs.entity_surface else None
+    period = None
+    if re.fullmatch(r"(?:(?:calendar|fiscal)(?: year)?\s+|FY\s*)?(?:Q[1-4]\s+)?(?:19|20)\d{2}",
+                    qs.period, re.I):
+        raw = qs.period
+        if not raw.lower().startswith(("calendar", "fy", "fiscal")):
+            raw = "calendar " + raw
+        period = normalize_period(raw)
+    unresolved = tuple(name for name, value in
+                       (("concept", concept), ("entity", key), ("period", period)) if not value)
+    return ObservationSlots(
+        entity_cik=key or "", concept_id=concept or "", period_keys=(period,) if period else (),
+        unit="", basis="", segment="", unresolved=unresolved,
+    )

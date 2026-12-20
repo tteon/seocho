@@ -30,6 +30,11 @@ def semantic_layer_enabled() -> bool:
     return str(os.environ.get("SEOCHO_SEMANTIC_LAYER", "")).strip().lower() in ("1", "true", "yes")
 
 
+def finance_observations_enabled(profile: str) -> bool:
+    """The legacy CIK writer and reader require an explicit finance profile."""
+    return semantic_layer_enabled() and profile.strip().lower() in {"finance", "fibo"}
+
+
 def _to_value_num(v: Any) -> Optional[float]:
     if v is None:
         return None

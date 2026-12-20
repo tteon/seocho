@@ -65,7 +65,7 @@ def test_resolve_slots_net_income_alias_and_ticker():
 
 def test_resolve_slots_records_unresolved():
     reg, res = _reg_res()
-    qs = QuerySlots("metric_lookup", "gross margin", "Nonexistent Co", "last year")
+    qs = QuerySlots("metric_lookup", "unlisted test measure", "Nonexistent Co", "last year")
     slots = resolve_slots(qs, registry=reg, resolver=res)
     assert not slots.is_fully_resolved
     assert set(slots.unresolved) == {"concept", "entity", "period"}

@@ -815,3 +815,31 @@ An ordinary observation with a numeric value does not enable the finance route.
 Preserve unit, currency and period alongside the value in result adapters.
 Deterministic comparisons report conflicting evidence and leave unitless
 numbers unmarked. They do not convert exchange rates or reconcile calendars.
+
+### Repeated embedding scores
+
+With the matching optional seocho-core wheel, the first eligible call scores
+directly. On a repeat of the same ordered nonempty labels, the scorer builds
+a Rust matrix. Later calls reuse it. This retains one snapshot per scorer.
+Its vectors and norms together are capped at 8 MiB. Python keys, temporary
+conversion buffers, overlapping calls and the original text cache cost extra.
+Below 64 rows or above the cap the one-shot scorer stays active. The threshold
+is a conservative policy, not a measured optimum. Older wheels still work.
+
+Run `PYTHONPATH=src python scripts/benchmarks/embedding_matrix.py > scores.csv`
+with a release wheel installed. On one Ubuntu host, 2,048 synthetic rows of
+384 floats, four warm-ups, 31 shuffled rounds and two alternating queries gave
+these milliseconds per call. Embeddings were already available.
+
+| Operation | Median | p95 |
+| --- | ---: | ---: |
+| Previous native batch | 6.50 | 6.76 |
+| First eligible call | 6.57 | 6.73 |
+| Build on second call | 7.61 | 7.88 |
+| Reuse | 1.39 | 1.43 |
+| Rotate candidate order every call | 6.61 | 6.71 |
+
+All scores matched the Python reference after rounding to four places.
+In this fixture the first two calls together cost more. The third recovered
+that cost. Reordering showed no gain. These timings exclude embedding
+inference, model quality, graph access and application startup.

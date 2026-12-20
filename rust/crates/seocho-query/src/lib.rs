@@ -21,11 +21,15 @@ pub fn cosine(a: &[f64], b: &[f64]) -> Result<f64, RankError> {
         aa += x * x;
         bb += y * y;
     }
-    let denom = aa.sqrt() * bb.sqrt();
+    finish_cosine(ab, aa.sqrt(), bb.sqrt())
+}
+
+fn finish_cosine(ab: f64, norm_a: f64, norm_b: f64) -> Result<f64, RankError> {
+    let denom = norm_a * norm_b;
     if !(ab.is_finite() && denom.is_finite()) {
         return Err(RankError::InvalidScore);
     }
-    if aa == 0. || bb == 0. {
+    if norm_a == 0. || norm_b == 0. {
         return Ok(0.);
     }
     let sim = ab / denom;
@@ -33,6 +37,52 @@ pub fn cosine(a: &[f64], b: &[f64]) -> Result<f64, RankError> {
         return Err(RankError::InvalidScore);
     }
     Ok(sim.clamp(-1., 1.))
+}
+
+/// Immutable snapshot of one ordered candidate set. Cache norms separately so
+/// the dot product has the same evaluation order as the one-shot implementation.
+pub struct CandidateMatrix {
+    width: usize,
+    values: Vec<f64>,
+    norms: Vec<f64>,
+}
+
+fn norm(row: &[f64]) -> Result<f64, RankError> {
+    let value = row.iter().map(|x| x * x).sum::<f64>().sqrt();
+    if !value.is_finite() {
+        return Err(RankError::InvalidScore);
+    }
+    Ok(value)
+}
+
+impl CandidateMatrix {
+    pub fn new(rows: &[Vec<f64>]) -> Result<Self, RankError> {
+        let width = rows.first().ok_or(RankError::InvalidDimension)?.len();
+        if width == 0 || rows.iter().any(|row| row.len() != width) {
+            return Err(RankError::InvalidDimension);
+        }
+        let norms = rows.iter().map(|row| norm(row)).collect::<Result<_, _>>()?;
+        Ok(Self {
+            width,
+            values: rows.concat(),
+            norms,
+        })
+    }
+
+    pub fn scores(&self, query: &[f64]) -> Result<Vec<f64>, RankError> {
+        if query.len() != self.width {
+            return Err(RankError::InvalidDimension);
+        }
+        let length = norm(query)?;
+        self.values
+            .chunks_exact(self.width)
+            .zip(&self.norms)
+            .map(|(row, &other)| {
+                let dot = query.iter().zip(row).map(|(a, b)| a * b).sum();
+                finish_cosine(dot, length, other)
+            })
+            .collect()
+    }
 }
 
 /// Return indices into the original authorized list. Sparse lexical ranks and
@@ -137,3 +187,26 @@ mod tests {
 }
 pub mod command;
 pub mod cypher;
+
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+
+    #[test]
+    fn reusable_rows_match_single_cosine() -> Result<(), RankError> {
+        let rows = vec![vec![1., 2.], vec![-1., -2.], vec![0., 0.], vec![1., 2.]];
+        let index = CandidateMatrix::new(&rows)?;
+        for q in &rows {
+            for (score, row) in index.scores(q)?.iter().zip(&rows) {
+                assert_eq!(*score, cosine(q, row)?);
+            }
+        }
+        assert_eq!(index.scores(&[1.]), Err(RankError::InvalidDimension));
+        assert_eq!(index.scores(&[f64::NAN, 0.]), Err(RankError::InvalidScore));
+        assert!(CandidateMatrix::new(&[]).is_err());
+        assert!(CandidateMatrix::new(&[vec![]]).is_err());
+        assert!(CandidateMatrix::new(&[vec![1.], vec![1., 2.]]).is_err());
+        assert!(CandidateMatrix::new(&[vec![f64::INFINITY]]).is_err());
+        Ok(())
+    }
+}

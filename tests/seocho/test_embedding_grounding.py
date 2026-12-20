@@ -129,3 +129,61 @@ def test_native_batch_dispatch_and_custom_scorer(monkeypatch) -> None:
 
     assert ground("q", ["b"], scorer=Custom(_fake_embed(vectors))) == [("b", 0.97)]
     assert calls == [2]
+
+
+def test_matrix_reuse_is_local_ordered_and_bounded(monkeypatch):
+    from seocho.query import embedding_grounding as module
+
+    builds = []
+    calls = []
+
+    class Matrix:
+        def __init__(self, vectors):
+            self.rows = vectors
+            builds.append(len(vectors))
+
+        def scores(self, q):
+            return [_cosine(q, v) for v in self.rows]
+
+    def batch(q, vectors):
+        calls.append(len(vectors))
+        return [_cosine(q, v) for v in vectors]
+
+    monkeypatch.setattr(module, "_native_scores", batch)
+    monkeypatch.setattr(module, "_CandidateMatrix", Matrix)
+    table = {"a": [1., 0.], "b": [0., 1.]}
+    scorer = EmbeddingScorer(_fake_embed(table))
+    names = ["a", "", "b"] * 32
+    assert scorer.score_many("a", names) == [1., 0., 0.] * 32
+    assert builds == [] and calls == [64]
+    assert scorer.score_many("b", names) == [0., 0., 1.] * 32
+    assert scorer.score_many("a", names) == [1., 0., 0.] * 32
+    assert builds == [64]
+    assert scorer.score_many("a", names[::-1]) == [0., 0., 1.] * 32
+    other = EmbeddingScorer(_fake_embed({"a": [1., 0.], "b": [1., 0.]}))
+    assert other.score_many("a", names[::-1]) == [1., 0., 1.] * 32
+    assert builds == [64]
+    assert scorer.score_many("a", names[::-1]) == [0., 0., 1.] * 32
+    assert other.score_many("a", names[::-1]) == [1., 0., 1.] * 32
+    assert builds == [64, 64, 64]
+    assert calls == [64, 64, 64]
+    calls.clear()
+    monkeypatch.setattr(module, "_MAX_MATRIX_VALUES", 191)
+    assert other.score_many("a", names[::-1]) == [1., 0., 1.] * 32
+    assert calls == [64]
+
+
+def test_repeated_native_scores_match_python_under_concurrent_reordering():
+    from concurrent.futures import ThreadPoolExecutor
+
+    table = {"a": [1., 0.], "b": [-1., 0.], "c": [0., 0.], "d": [3., 4.]}
+    scorer = EmbeddingScorer(_fake_embed(table))
+
+    def compare(start):
+        labels = list(table) * 65
+        labels = labels[start:] + labels[:start]
+        intent = labels[0]
+        assert scorer.score_many(intent, labels) == [scorer(intent, label) for label in labels]
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        list(pool.map(compare, range(20)))

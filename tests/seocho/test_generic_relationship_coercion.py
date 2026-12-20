@@ -86,3 +86,24 @@ def test_pipeline_calls_relationship_coercion():
     assert "_coerce_generic_relationship_types(rels)" in src, (
         "the coercion is defined but never called"
     )
+
+
+def test_one_domain_relationship_is_not_a_catch_all() -> None:
+    onto = _multi()
+    del onto.relationships["FOUNDED"]
+    rels = [{"source": "a", "target": "b", "type": "FOUNDED", "properties": {}}]
+    assert _pipe(onto)._coerce_generic_relationship_types(rels) == rels
+
+
+def test_typed_related_to_is_not_generic() -> None:
+    onto = _multi()
+    onto.relationships = {"RELATED_TO": RelDef(source="Person", target="Company")}
+    rels = [{"source": "a", "target": "b", "type": "OWNS"}]
+    assert _pipe(onto)._coerce_generic_relationship_types(rels) == rels
+
+
+def test_provenance_is_not_a_domain_relationship() -> None:
+    pipe = _pipe(_generic())
+    rels = pipe._fallback_extract("An Atlas example")["relationships"]
+    assert rels and rels[0]["type"] == "MENTIONS"
+    assert pipe._coerce_generic_relationship_types(rels) == rels

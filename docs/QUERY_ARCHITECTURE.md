@@ -43,8 +43,9 @@ Use a dedicated client for this sequential diagnostic. The last query
 can change between requests on a shared client. Review generated query
 text locally before including it in any log. The HTTP client has separate
 chat and semantic routes. It does not forward this local engine selector.
-If `SEOCHO_SEMANTIC_LAYER` is enabled, its exact-answer or clarification
-route can finish before the local engine runs.
+With `SEOCHO_SEMANTIC_LAYER=1` and a configured observation vocabulary,
+the local SDK can answer an exact metric lookup or ask for a period first.
+See [Observation manifests](#observation-manifests) for setup.
 
 A possible read for the sample relationship is shown below. The binding
 for `$company` is `Acme Corp`. The runtime supplies the workspace and row cap.
@@ -250,3 +251,60 @@ Performance or production claims require live runs against named services and
 recorded environment details. Mocks are useful for contract tests, not for
 scalability claims.
 
+
+## Observation manifests
+
+Suppose a library tracks how many books each branch lent per year.
+For a **local** client, set `SEOCHO_SEMANTIC_LAYER=1` and pass a manifest
+for the branch identifiers and metric names in your graph.
+
+```python
+from seocho import Seocho
+from seocho.query.arbiter import OntologyManifest
+from seocho.semantic_layer import ConceptRegistry, ExactEntityResolver, MetricConcept
+
+library = OntologyManifest(
+    "library",
+    ConceptRegistry((MetricConcept("loans", "Loans", ("books lent",), "count"),)),
+    ExactEntityResolver({"North": "site:001"}),
+)
+client = Seocho(
+    ontology=ontology, graph_store=store, llm=llm, workspace_id="w",
+    observation_manifests=[library],
+)
+try:
+    print(client.ask("How many loans did North record in 2024?"))
+finally:
+    client.close()
+```
+
+This example assumes an existing local ontology, store and model. Load
+the facts in advance. The domain reader expects this graph layout.
+
+| Record | Required properties for the example |
+|---|---|
+| `e:Entity` | `entity_key="site:001"` |
+| `(e)-[r:HAS_OBSERVATION]->(o)` | the stated direction |
+| `o:Observation` | `concept_id="loans"`, `period_key="calendar:2024:FY"`, `value_num=123`, `unit="loans"` |
+
+Set `_workspace_id="w"` and `ontology_id="library"` on **all three**
+records. A nonempty `_superseded_by` excludes that record. The expected
+answer for these slots is `123 loans (calendar:2024:FY)`. Entity aliases
+are case sensitive. Metric aliases ignore case and repeated whitespace.
+Unqualified years and quarters use calendar time. Supply `FY2024` or
+`fiscal Q3 2024` for fiscal time.
+
+The model extracts slots. A single resolved observation supplies the
+number and unit. Tied manifests, ambiguous aliases, duplicate rows and
+aggregation requests yield no structured answer. The SDK can still run its
+normal retrieval pipeline on fallback. Check `client.last_query_metadata`
+for `answer_source="observation"`. Missing periods can prompt clarification.
+GraphCoT and database-specific ontology overrides bypass this optional lane.
+
+**Migration.** Enabling the flag alone no longer loads the finance vocabulary.
+Use `ontology_profile="finance"` or `"fibo"` with the flag for the built-in
+CIK reader and dual writer. Explicit manifests take precedence on reads.
+The reserved manifest ID `finance` selects the legacy Company and CIK layout.
+Direct callers of `semantic_answer` should pass manifests or supply both
+`registry=default_registry()` and `resolver=default_resolver()` for that layout.
+The custom manifest reader does not create or migrate records.

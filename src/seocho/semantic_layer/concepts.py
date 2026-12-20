@@ -33,10 +33,14 @@ class ConceptRegistry:
     def __init__(self, concepts: Tuple[MetricConcept, ...]):
         self._by_id: Dict[str, MetricConcept] = {c.concept_id: c for c in concepts}
         self._alias_to_id: Dict[str, str] = {}
+        self._ambiguous: set[str] = set()
         self._xbrl_to_id: Dict[str, str] = {}
         for c in concepts:
             for surface in (c.pref_label, c.concept_id, *c.alt_labels):
-                self._alias_to_id[self._norm(surface)] = c.concept_id
+                key = self._norm(surface)
+                if key in self._alias_to_id and self._alias_to_id[key] != c.concept_id:
+                    self._ambiguous.add(key)
+                self._alias_to_id[key] = c.concept_id
             for tag in c.xbrl:
                 # store both "us-gaap:Revenues" and the bare "Revenues"
                 self._xbrl_to_id[tag] = c.concept_id
@@ -49,6 +53,12 @@ class ConceptRegistry:
     def resolve(self, surface: str) -> Optional[str]:
         """Exact (normalized) surface → concept_id, or None if out of vocabulary."""
         return self._alias_to_id.get(self._norm(surface))
+
+    def resolve_unique(self, surface: str) -> Optional[str]:
+        """Resolve only a single exact match, independent of declaration order."""
+        if self._norm(surface) in self._ambiguous:
+            return None
+        return self.resolve(surface)
 
     def resolve_xbrl(self, tag: str) -> Optional[str]:
         """us-gaap tag ('Revenues' or 'us-gaap:Revenues') → concept_id."""

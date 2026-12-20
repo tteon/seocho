@@ -105,3 +105,14 @@ def default_resolver() -> EntityResolver:
         _DEFAULT_RESOLVER = (EntityResolver.from_frozen()
                              or EntityResolver.from_ticker_map(_SEED_TICKER_CIK, _SEED_NAME))
     return _DEFAULT_RESOLVER
+
+
+@dataclass(frozen=True)
+class ExactEntityResolver:
+    """Map literal aliases to opaque keys without ticker or company normalization."""
+
+    keys: Dict[str, str]
+
+    def resolve(self, surface: str) -> Optional[str]:
+        key = self.keys.get(surface.strip())
+        return key if isinstance(key, str) and key.strip() else None

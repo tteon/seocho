@@ -960,6 +960,32 @@ report store or execute it on the strength of a confirmation. Close the
 slot on cancellation, expiry or phase change. Avoid logging or persisting
 the slot, its evidence references and its contents.
 
+### Execute the reviewed choice once
+
+When a reviewed report answers the question, the host can discard the draft
+and use `seocho.semantic_layer.reviewed_turn`. The [runnable shop example](../examples/verified_report.py)
+shows separate author, reviewer and reader roles.
+
+1. Use `Router.preview` on an authorized read snapshot. Show the effective
+   fields, filter roles, values, units and edits to the reader. Keep this
+   exact preview and the original nonempty issue list private to the host.
+2. Verify the reader's decision for **each** issue. Only then use
+   `pending.confirm(turn, issue, evidence_ref=confirmation_ref(turn, issue, view), preserves_draft=False)`.
+   The digest identifies the choice. It cannot authenticate a user or interpret
+   an answer. A non-answer leaves the issue open. If the choice changes,
+   restart with a fresh slot.
+3. Call `run_reviewed_turn` with the authenticated turn,
+   `Confirmed(view, requested)` from the independent request contract,
+   expected output, required filters and live tool budgets. Use a current
+   read-only transaction. A valid dispatch consumes the slot before policy
+   and receipt checks, including on failure. Close unused slots explicitly.
+   The router recompiles against the current catalog and reads fresh rows.
+
+Allow one receipt check for preview and three for execution. The returned
+report measures only execution. No model call or stored SQL draft is needed.
+Keep one serialized owner per turn. The helper has no distributed replay
+protection and supplies no fallback after a denial.
+
 Hosts with an optional wait before the first submission can call
 `submission_window(turns_left=..., tools_left=..., can_submit=..., blocked=..., needs_clarification=...)`.
 Include the current decision in both budgets. `continue` leaves the host

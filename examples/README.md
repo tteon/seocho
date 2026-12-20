@@ -1,15 +1,23 @@
 # Examples
 
-Hands-on notebooks, run specs, and small sample assets for learning SEOCHO by
-climbing one layer at a time. This is the canonical home for runnable public
-examples; scratch experiments and deprecated notebooks should stay out of the
-tracked repository until they are promoted into one of the current paths below.
+Start with [a library correction](library_memory.py) or
+[a helpdesk counterexample](reviewed_inference.py). Both run from the
+main checkout with local fixtures.
+
+```bash
+uv run --locked --python 3.12 python examples/library_memory.py
+uv run --locked --python 3.12 python examples/reviewed_inference.py
+```
+
+To try your own case, change the entity types, relationship and question
+in the library script. Keep the check that an out-of-date reader withholds
+its answer. The [quickstart](../QUICKSTART.md) explains how to connect a graph.
 
 ## Current map
 
 | Path | Use it for |
 |------|------------|
-| [`verified_report.py`](verified_report.py) | Start with `uv run --locked --python 3.12 seocho demo` from the main checkout. Then inspect the SQL calls and usage. |
+| [`verified_report.py`](verified_report.py) | Run `uv run --locked --python 3.12 seocho demo` from the main checkout. Then inspect the SQL calls and usage. |
 | [`auto_ontology/`](auto_ontology/README.md) | Check Ossie conversion paths or plug a reviewed PostgreSQL metric into an agent. Both integrations are optional. |
 | [`agent_memory/receipt.py`](agent_memory/receipt.py) | Follow an officer correction through a stale graph and inspect its source. Runs offline. |
 | [`run/`](run/) | Config-driven `seocho run` and `seocho sweep` examples. Start here for a CLI-first end-to-end flow. |

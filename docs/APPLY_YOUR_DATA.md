@@ -268,10 +268,14 @@ print(semantic.semantic_context["reasoning"])
 
 ### 4.4 Use `advanced(...)` only for explicit graph comparison
 
+The default registry exposes one graph. For this example, replace
+`catalog` and `support` with two graph IDs available to your account.
+Check `client.graphs()` first.
+
 ```python
 advanced = client.advanced(
-    "Compare what the baseline and finance graphs know about ACME.",
-    graph_ids=["kgnormal", "kgfibo"],
+    "Compare what the catalog and support graphs know about ACME.",
+    graph_ids=["catalog", "support"],
 )
 
 print(advanced.debate_state)

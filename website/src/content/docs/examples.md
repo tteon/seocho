@@ -6,8 +6,9 @@ description: Try reviewed reports, NVIDIA Auto Ontology and the SEOCHO runtime.
 # Examples
 
 From [SEOCHO main](https://github.com/tteon/seocho), run
-`uv run --locked --python 3.12 seocho demo` for a reviewed SQL report.
-It uses local sample data. For an existing NVIDIA Auto Ontology project,
+`uv run --locked --python 3.12 python examples/library_memory.py`
+to follow a curator correction or `uv run --locked --python 3.12 seocho demo`
+to rerun a reviewed SQL report. Both use local sample data. For an existing NVIDIA Auto Ontology project,
 see the [import audit and metric adapter](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md).
 The following HTTP examples require a running service.
 
@@ -46,10 +47,14 @@ print(semantic.semantic_context["reasoning"])
 
 ## 3. Explicit Cross-Graph Comparison
 
+The default registry exposes one graph. For this example, replace
+`catalog` and `support` with two graph IDs available to your account.
+Check `client.graphs()` first.
+
 ```python
 advanced = client.advanced(
-    "Compare what the baseline and finance graphs know about ACME.",
-    graph_ids=["kgnormal", "kgfibo"],
+    "Compare what the catalog and support graphs know about ACME.",
+    graph_ids=["catalog", "support"],
 )
 
 print(advanced.debate_state)

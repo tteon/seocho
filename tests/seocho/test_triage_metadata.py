@@ -87,3 +87,22 @@ def test_release_issue_title_maps_to_release_kind() -> None:
     assert "kind-release" in labels
     assert "status-needs-triage" in labels
     assert "kind-maintenance" not in labels
+
+
+def test_pr_triage_uses_base_code_and_limits_writes() -> None:
+    import yaml
+
+    workflow = yaml.load(
+        (ROOT / ".github/workflows/triage-metadata.yml").read_text(),
+        Loader=yaml.BaseLoader,
+    )
+    assert set(workflow["on"]) == {"issues", "pull_request", "workflow_dispatch"}
+    job = workflow["jobs"]["labels"]
+    checkout = job["steps"][0]["with"]
+    assert checkout["ref"] == "${{ github.event.repository.default_branch }}"
+    assert checkout["persist-credentials"] == "false"
+    assert "github.event.pull_request.head.repo.id == github.event.repository.id" in job["if"]
+    assert "github.actor != 'dependabot[bot]'" in job["if"]
+    collect = next(step for step in job["steps"] if step["name"] == "Collect PR changed files")
+    assert collect["if"] == "github.event_name == 'pull_request'"
+    assert collect["env"]["PR_NUMBER"] == "${{ github.event.pull_request.number }}"

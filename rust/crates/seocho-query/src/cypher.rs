@@ -128,6 +128,9 @@ impl Binding {
             parameters.insert(name, value.clone());
         }
         conditions.push("r._workspace_id = $workspace_id".to_owned());
+        for alias in ["a", "r", "b"] {
+            conditions.push(format!("coalesce({alias}._superseded_by, '') = ''"));
+        }
         let pattern = format!(
             "(a:{} {{_workspace_id:$workspace_id}})-[r:{}]->(b:{} {{_workspace_id:$workspace_id}})",
             self.source, self.relationship, self.target
@@ -146,7 +149,7 @@ impl Binding {
             // Bound candidate collection before traversing. An empty optional
             // match still emits one row with a zero matched count.
             format!(
-                "MATCH (n:{label} {{_workspace_id:$workspace_id, name:$entity}}) \
+                "MATCH (n:{label} {{_workspace_id:$workspace_id, name:$entity}}) WHERE coalesce(n._superseded_by, '') = '' \
                  WITH n LIMIT 2 \
                  WITH count(n) AS candidates, head(collect(n)) AS {anchor} \
                  OPTIONAL MATCH {pattern} WHERE candidates = 1 AND {predicate} \
@@ -208,6 +211,26 @@ mod tests {
         assert_eq!(outbound.cypher.replace("a.name", "b.name"), incoming.cypher);
         binding.metric = Metric::CountEdges;
         assert!(binding.compile(&req)?.cypher.contains("count(r)"));
+        Ok(())
+    }
+
+    #[test]
+    fn ignore_retired_rows_before_disambiguation_and_aggregation() -> Result<(), Refusal> {
+        let (binding, mut request) = example();
+        for role in ["sender", "recipient"] {
+            request.role = role.into();
+            let covered = binding.compile_with_coverage(&request)?;
+            assert!(covered
+                .cypher
+                .contains("WHERE coalesce(n._superseded_by, '') = '' WITH n LIMIT 2"));
+            for plan in [covered, binding.compile(&request)?] {
+                for var in ["a", "b", "r"] {
+                    assert!(plan
+                        .cypher
+                        .contains(&format!("coalesce({var}._superseded_by, '') = ''")));
+                }
+            }
+        }
         Ok(())
     }
 

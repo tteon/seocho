@@ -299,6 +299,22 @@ class ImportAudit:
             return Finding("REVIEW", fingerprint, candidates)
         return Finding("PLAN", fingerprint, candidates, _names(chosen))
 
+    def _failed_step(self, ref: Reference, path: tuple[str, ...]) -> int:
+        """Locate a broken selection after reachability and name checks pass."""
+        # Complete candidates omit a still-valid prefix when its final hop
+        # disappeared. Walk the named edges themselves for the diagnostic.
+        edges = {hop.relationship: hop for hop in self.hops}
+        table = self._terms[ref.start].table
+        end = self._terms[ref.end].table
+        seen = {table}
+        for step, name in enumerate(path, 1):
+            hop = edges.get(name)
+            if table == end or not hop or hop.source != table or hop.target in seen:
+                return step
+            table = hop.target
+            seen.add(table)
+        return len(path) + 1
+
     def report_column(
         self, data: Dataset, ref: Reference, binding: Binding | None = None
     ) -> Column:
@@ -376,6 +392,19 @@ class ImportedReport:
     unit: str = ""
 
     def plan(self, db: Any, data: Dataset) -> tuple[Plan, tuple[HintCheck, ...]]:
+        self._validate(data)
+        audit = ImportAudit(
+            self.source,
+            self.converted,
+            workspace_id=self.workspace_id,
+            dataset_id=self.dataset_id,
+            revision=self.revision,
+            exported=self.exported,
+            db=db,
+        )
+        return self._plan(data, audit)
+
+    def _validate(self, data: Dataset) -> None:
         if (self.workspace_id, self.dataset_id, self.revision) != (
             data.workspace_id,
             data.dataset_id,
@@ -391,15 +420,10 @@ class ImportedReport:
         items = (*self.fields, *(field for field, _ in self.filters))
         if len({item.reference.occurrence for item in items}) != len(items):
             raise Clarify("duplicate import occurrence")
-        audit = ImportAudit(
-            self.source,
-            self.converted,
-            workspace_id=self.workspace_id,
-            dataset_id=self.dataset_id,
-            revision=self.revision,
-            exported=self.exported,
-            db=db,
-        )
+
+    def _plan(
+        self, data: Dataset, audit: ImportAudit
+    ) -> tuple[Plan, tuple[HintCheck, ...]]:
         checks: list[HintCheck] = []
 
         def checked(item: ImportedColumn) -> Column:

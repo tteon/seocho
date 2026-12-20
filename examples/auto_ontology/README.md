@@ -1,7 +1,7 @@
 # Use SEOCHO with NVIDIA Auto Ontology
 
 SEOCHO runs independently. Your application can call the import audit,
-install a metric adapter in SEOCHO, or do both. Installing either project
+use a metric adapter or expose a reviewed report. Installing either project
 does not change Auto Ontology's server, import pipeline or model settings.
 
 | Question | Run | Result |
@@ -9,10 +9,11 @@ does not change Auto Ontology's server, import pipeline or model settings.
 | What can I try without AO? | `uv run --locked --python 3.12 seocho demo` from SEOCHO main | A reviewed definition is reused, then withdrawn |
 | Which joins survived conversion? | [Import audit](#audit-an-ossie-conversion) | Candidate paths and warnings, no SQL execution |
 | Can an agent ask for a current aggregate? | [Metric adapter](#connect-one-metric) | An approved query runs against the host's PostgreSQL view |
+| Can two agents use the same report after an import? | [Optional MCP tool](#offer-a-reviewed-report-by-id) | The reader rechecks the roles and runs the approved plan |
 
 Use the same SEOCHO **main** checkout throughout. The published PyPI
 0.6.0 wheel lacks `seocho.memory.agent` and `seocho.semantic_layer.ossie_import`.
-These examples are experimental. Neither requires NIM, an LLM or a graph server.
+These examples are experimental. None requires NIM, an LLM or a graph server.
 
 ## Audit an Ossie conversion
 
@@ -100,3 +101,79 @@ attribute, view, key and catalog revision for the exact workspace and
 ontology pin. The adapter accepts only `SUM(column)` or `COUNT(column)`.
 It checks the definition again after querying. The database enforces
 permissions and owns the numbers. A new request reads them again.
+
+## Offer a reviewed report by ID
+
+Use this when a second agent needs the **same** approved aggregate with
+today's rows. For exploratory questions use AO's existing tools. A model
+can select the wrong report even when every ID is valid. For a specific
+task, authorize only the report the user requested.
+
+Consider one USD 120 order from a US buyer shipped to Canada. The report
+groups by buyer country and filters on shipping to Canada. The correct row
+is US 120. Reusing the buyer path for the filter gives no rows. Replacing
+both paths with shipping gives CA 120. All three queries can run.
+
+Try the synthetic host contracts from the SEOCHO root without a database.
+
+```sh
+uv run --locked --extra dev pytest -q tests/seocho/test_ossie_import.py tests/seocho/test_ao_reports.py
+```
+
+For an application that already hosts AO's HTTP MCP server, use a separate
+environment. This is an external example tested with [AO at 2c485be](https://github.com/NVIDIA/auto-ontology/tree/2c485bedaf3efd1b0f73eb12bb3472c9a720bae0/mcp).
+Upstream support is [under discussion](https://github.com/NVIDIA/auto-ontology/issues/1198).
+Set `AO_ROOT` to that checkout. From the SEOCHO root run
+
+```sh
+uv venv --python 3.12 .venv-reports
+uv pip install --python .venv-reports/bin/python . ./examples/auto_ontology "$AO_ROOT/mcp" 'psycopg[binary]'
+```
+
+Pass your own context manager and registered OAuth client ID into the
+application's startup code. Keep the returned upstream HTTP client open
+for the server's lifetime and close it at shutdown.
+
+```python
+from auto_ontology_mcp.config import load_settings
+from auto_ontology_mcp.server import build_server
+from seocho_ao_memory.reports import register
+
+def build(open_report, client_id):
+    server, upstream = build_server(load_settings())
+    register(server, open_report, client_id=client_id)
+    return server, upstream
+```
+
+The new tool accepts only `{"report_id":"sales_ca"}`. It checks AO's
+authenticated subject, the configured client and the `openid` scope.
+Sign-in alone gives no right to read a report. The host owns the
+following callback. Here `host` is your application's access and snapshot
+provider, which you must implement.
+
+```python
+from contextlib import contextmanager
+from seocho_ao_memory.reports import Snapshot
+
+@contextmanager
+def open_report(caller, report_id):
+    grant = host.authorize(caller, report_id)  # deny by default
+    with host.open_readonly_snapshot(grant) as view:
+        yield Snapshot(
+            scope=grant.scope, report=grant.report, router=view.router,
+            db=view.db, data=view.dataset, source=view.ossie,
+            converted=view.conversion, exported=view.current_export,
+        )
+```
+
+- Match the authenticated subject, workspace, task and ID to one host
+  entry. Keep the approval key private. Scope both the journal and the
+  database role to that reader. Enforce deadlines and response size limits.
+- Load the original source and conversion corresponding to the current
+  export. Serialize reads with imports or verify a consistent generation
+  through context exit. Fail closed if you cannot establish that match.
+  PostgreSQL must use a read-only repeatable-read or serializable
+  transaction with autocommit off. This alone cannot freeze a remote API.
+- See the [registry entry and failure rules](../../docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reuse-an-approved-report-after-import).
+  A failed check requires review. Do not retry it via a different tool
+  or silently change the role. Omit registration to disable the tool.

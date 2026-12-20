@@ -445,6 +445,21 @@ def test_longer_route_survives_and_back_edge_cannot_repeat_a_table() -> None:
         ["buyer_role", "home"],
         ["direct"],
     ]
+    from seocho.semantic_layer.reviewed_import import (
+        PathError,
+        Selection,
+        resolve_roles,
+    )
+
+    source["relationships"] = [
+        r for r in source["relationships"] if r["name"] != "home"
+    ]
+    saved = Selection(
+        Reference("group", "orders", "countries", "id"), ("buyer_role", "home")
+    )
+    with pytest.raises(PathError, match="E_INVALID_PATH_BINDING") as failure:
+        resolve_roles(ImportAudit(source, ao, **SCOPE), (saved,))
+    assert failure.value.step == 2
     # Model the hint comparator separately so partial keys cannot mask a later error.
     plan = replace(result, status="PLAN", selected=("buyer_role", "home"))
     first = dict(
@@ -667,3 +682,124 @@ def test_discovery_requires_agreement_of_both_catalogs() -> None:
         changed = ImportedColumn(CITY, hints=(dict(hint("buyer", "id"), **adjustment),))
         with pytest.raises(Clarify, match="UNSUPPORTED_HINT"):
             replace(req, fields=(changed,)).plan(database(), data)
+
+
+def test_resolve_each_occurrence_before_classifying_ambiguity() -> None:
+    from seocho.semantic_layer.reviewed_import import (
+        PathError,
+        Selection,
+        resolve_roles,
+    )
+
+    source, ao = documents(parallel=True)
+    group = Selection(CITY, ("buyer_role",))
+    where = Selection(replace(CITY, occurrence="filter"), ("bill_to",))
+    for _ in range(2):
+        source["relationships"].reverse()
+        audit = ImportAudit(source, ao, **SCOPE)
+        cols = resolve_roles(audit, (group,), where)
+        assert [c.binding.path for c in cols if c.binding] == [group.path, where.path]
+        with pytest.raises(PathError, match="E_AMBIGUOUS_PATH"):
+            resolve_roles(audit, (group,), replace(where, path=None))
+        with pytest.raises(PathError, match="E_INVALID_PATH_BINDING") as failure:
+            resolve_roles(
+                audit, (replace(group, path=None),), replace(where, path=("gone",))
+            )
+        assert (failure.value.reference, failure.value.step) == (where.reference, 1)
+        with pytest.raises(PathError, match="E_INVALID_QUERY"):
+            resolve_roles(audit, (group,), group)
+        with pytest.raises(PathError, match="E_NAME_NOT_FOUND"):
+            resolve_roles(
+                audit,
+                (replace(group, path=None),),
+                Selection(replace(CITY, occurrence="x", attribute="unknown")),
+            )
+
+
+def test_no_fallback_and_dimension_before_filter() -> None:
+    from seocho.semantic_layer.reviewed_import import (
+        PathError,
+        Selection,
+        resolve_roles,
+    )
+
+    source, ao = documents()
+    missing = Selection(CITY, ("bill_to",))
+    where = replace(missing, reference=replace(CITY, occurrence="filter"))
+    audit = ImportAudit(source, ao, **SCOPE)
+    with pytest.raises(PathError, match="E_INVALID_PATH_BINDING"):
+        resolve_roles(audit, (missing,), where)
+    source["relationships"].clear()
+    audit = ImportAudit(source, ao, **SCOPE)
+    with pytest.raises(PathError, match="E_NO_PATH") as failure:
+        resolve_roles(audit, (missing,), where)
+    assert failure.value.reference == CITY
+    local = Selection(replace(CITY, end="orders", attribute="id"))
+    with pytest.raises(PathError, match="E_UNSUPPORTED_FILTER_PATH"):
+        resolve_roles(audit, (local,), where)
+
+
+def test_reviewed_import_requires_an_approved_key_and_explicit_role() -> None:
+    from seocho.semantic_layer.reviewed_import import ReviewedImport, Selection
+    from seocho.semantic_layer.sql_handoff import REVIEW
+    from seocho.semantic_layer.sql_router import Report, Usage
+    from seocho.semantic_layer.verified_sql import Plan
+
+    source, ao = documents()
+    data = dataset(Edge("orders", "buyer", "customers", "id"))
+    scope = Scope("acme", "reader", "analyst", "session")
+    report = ReviewedImport(
+        **SCOPE,
+        key="approved",
+        dimensions=(Selection(CITY, ("buyer_role",)),),
+        metric="sales",
+        unit="USD",
+        output=(("region", "TEXT"), ("sales", "INTEGER")),
+    )
+    router = MagicMock(spec=Router)
+    router.memory = MagicMock()
+    router.policy = MagicMock(
+        return_value=Access("v1", frozenset({"sales", REVIEW, "approved"}))
+    )
+    plan = Plan("r1", ("region",), (), "sales", "USD")
+
+    def preview(*args, usage, **kwargs):
+        usage.memory_reads += 1
+        return "review"
+
+    router.preview.side_effect = preview
+    router.run.return_value = Report(
+        "confirmed_sql",
+        "acme",
+        plan,
+        report.output,
+        (),
+        (),
+        (),
+        "binding",
+        (),
+        None,
+        None,
+        Usage(memory_reads=3),
+    )
+
+    def run(item):
+        return item.run(
+            router, scope, database(), data, source=source, converted=ao, exported=ao
+        )
+
+    with pytest.raises(PermissionError):
+        run(replace(report, workspace_id="elsewhere"))
+    with pytest.raises(Clarify, match="explicit"):
+        run(replace(report, dimensions=(Selection(CITY),)))
+    with pytest.raises(Clarify, match="keys differ"):
+        data = dataset(Edge("orders", "billing", "customers", "id"))
+        run(report)
+    router.preview.assert_not_called()
+    router.run.assert_not_called()
+    data = dataset(Edge("orders", "buyer", "customers", "id"))
+    source["datasets"][1]["description"] = "A new description"
+    result = run(report)
+    assert router.preview.call_args.kwargs["previous"] == "approved"
+    assert router.run.call_args.kwargs["confirmed"].requested == plan
+    assert result.usage.memory_reads == 4

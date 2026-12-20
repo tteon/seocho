@@ -257,12 +257,27 @@ This is the correct surface for provider-native reasoning/tool-use experiments.
 
 ## 8. Use Debate Only as an Advanced Mode
 
-If you explicitly want cross-graph comparison:
+### Select a graph registry
+
+The default server registry exposes `kgnormal`. Set
+`SEOCHO_GRAPH_REGISTRY_FILE` before starting the service to load your
+own registry. Older deployments that need both `kgnormal` and `kgfibo`
+can opt into the bundled profile from the checkout root.
+
+```bash
+export SEOCHO_GRAPH_REGISTRY_FILE="$PWD/extraction/conf/graphs/finance.yaml"
+```
+
+### Compare two registered graphs
+
+The default registry exposes one graph. For this example, replace
+`catalog` and `support` with two graph IDs available to your account.
+Check `client.graphs()` first.
 
 ```python
 advanced = client.advanced(
     "Compare what each graph knows about ACME.",
-    graph_ids=["kgnormal", "kgfibo"],
+    graph_ids=["catalog", "support"],
     max_steps=8,
     tool_budget=3,
 )

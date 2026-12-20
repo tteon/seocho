@@ -9,7 +9,7 @@ read first, and which words matter before you go deeper.
 
 | Goal | Read | You are done when |
 |---|---|---|
-| Run SEOCHO without services | [Quickstart](../QUICKSTART.md) | you see SQL recompute revenue and the agent withhold an answer after approval is withdrawn |
+| Run SEOCHO without services | [Quickstart](../QUICKSTART.md) | the reader withholds a stale answer and returns the new curator after sync |
 | Integrate NVIDIA Auto Ontology | [Host examples](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md) | you can distinguish an ambiguous Ossie import from a reviewed metric query |
 | Follow a corrected fact | [Agent memory](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md) | you can explain which revision, relationship and source support an answer |
 | Understand the idea | [Why SEOCHO](WHY_SEOCHO.md) | you can explain ontology-aligned graph memory in one paragraph |
@@ -81,22 +81,16 @@ observable, or deployable.
 
 ## First Local Success
 
-The fastest path is local. It does not require Neo4j, DozerDB, Docker, or a
-web server.
+From the [main checkout](https://github.com/tteon/seocho), run these offline examples.
 
 ```bash
-uv pip install "seocho[local]"
+uv run --locked --python 3.12 python examples/library_memory.py
+uv run --locked --python 3.12 python examples/reviewed_inference.py
 ```
 
-Then run the quickstart from a checkout:
-
-```bash
-export MARA_API_KEY=...
-uv run python examples/finance-compliance/quickstart.py --llm mara/MiniMax-M2.7
-```
-
-Use the runtime later, when another process needs the same graph contract over
-HTTP.
+The library reader waits for a correction before naming the new curator.
+The helpdesk reviewer finds a ticket assigned to West even though
+the requester works in East. Both examples use local data and scripted agents.
 
 ## Evidence And Artifacts
 

@@ -373,10 +373,14 @@ Mode selection rules:
 Debate is not the default retrieval path. It is for cross-graph comparison or
 cases where you explicitly want multiple graph specialists to answer.
 
+The default registry exposes one graph. For this example, replace
+`catalog` and `support` with two graph IDs available to your account.
+Check `client.graphs()` first.
+
 ```python
 advanced = client.advanced(
-    "Compare what the baseline and finance graphs know about Alex.",
-    graph_ids=["kgnormal", "kgfibo"],
+    "Compare what the catalog and support graphs know about Alex.",
+    graph_ids=["catalog", "support"],
 )
 
 print(advanced.debate_state)
@@ -388,8 +392,8 @@ Equivalent explicit call:
 
 ```python
 advanced = client.debate(
-    "Compare what the baseline and finance graphs know about Alex.",
-    graph_ids=["kgnormal", "kgfibo"],
+    "Compare what the catalog and support graphs know about Alex.",
+    graph_ids=["catalog", "support"],
 )
 ```
 
@@ -428,9 +432,10 @@ receipt = seocho.ask_response(
 print(receipt.response)
 print(receipt.runtime_mode)
 
+# Optional. Substitute two graph IDs available to this account.
 advanced = seocho.advanced(
-    "Compare what the baseline and finance graphs know about Alex.",
-    graph_ids=["kgnormal", "kgfibo"],
+    "Compare what the catalog and support graphs know about Alex.",
+    graph_ids=["catalog", "support"],
 )
 print(advanced.debate_state)
 

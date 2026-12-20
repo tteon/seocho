@@ -1,10 +1,13 @@
 # Plugin Surface
 
-SEOCHO exposes **exactly four** extension points. This is the complete
-list of places where third-party backends or providers can plug in.
+This page covers the four supported engine extension points for third-party
+backends and providers.
 
-Everything else is an internal implementation detail and is not a
-supported extension surface.
+For an optional analytics integration, see the [Auto Ontology examples](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md).
+The experimental `OntologyAgent(metrics=...)` hook is scoped to the agent
+memory SDK. It does not replace an engine backend.
+
+Treat undocumented engine internals as private.
 
 ## Why only four
 

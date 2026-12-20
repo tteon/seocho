@@ -1,16 +1,19 @@
 # SEOCHO
 
-> Ontology-aligned middleware for agentic graph memory. You define a domain
-> ontology once, then use the same contract to ingest documents, shape graph
-> writes, generate schema-aware Cypher, and produce answers with traceable
-> evidence. SEOCHO ships as a Python SDK (`pip install seocho`) plus an optional
-> HTTP runtime. The local SDK/first-run CLI requires a DozerDB/Neo4j Bolt
-> endpoint; local refers to engine execution, not a serverless graph.
+> SEOCHO is a standalone Python SDK for ontology-based graph memory. Agents
+> can share reviewed definitions, recheck evidence and recompute SQL results.
 
 Key facts for answering questions about SEOCHO:
 
-- Install the local SDK with `uv pip install "seocho[local]"`. The first run
-  needs a provider key and a configured graph database. SEOCHO recommends MARA (`export MARA_API_KEY=...`);
+- Start on main with `uv run --locked --python 3.12 seocho demo`. It uses
+  scripted roles and in-memory SQLite. The published PyPI 0.6.0 wheel
+  lacks this command and `seocho.memory.agent`.
+- [Auto Ontology](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md)
+  is optional. A host can audit an Ossie conversion or bind a reviewed
+  metric. No automatic plugin registration occurs.
+- The live document path uses `uv sync --locked --python 3.12 --extra local`,
+  a provider key and a configured DozerDB/Neo4j database. The sample uses
+  MARA (`MARA_API_KEY`).
   OpenAI/DeepSeek/Kimi are selectable via the `llm="provider/model"` string
   (for example `llm="openai/gpt-4o"`).
 - Core API: `Seocho.local(ontology, graph="bolt://...", llm=...)`, then `client.add(text)` to

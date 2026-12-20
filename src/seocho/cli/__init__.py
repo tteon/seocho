@@ -54,7 +54,7 @@ def register_group(group: CommandGroup) -> None:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="seocho", description="SEOCHO memory-first CLI")
+    parser = argparse.ArgumentParser(prog="seocho", description="Graph memory for agents. Start offline with seocho demo.")
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {_package_version()}"
     )
@@ -102,18 +102,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     debug = bool(getattr(args, "debug", False))
 
-    # CLI commands run in a fresh process, unlike the HTTP runtime which
-    # configures tracing during application startup. Honor the same env
-    # contract here so one-shot ``seocho run`` executions are observable.
-    try:
-        from ..tracing import configure_tracing_from_env
-
-        configure_tracing_from_env()
-    except Exception as exc:
-        # Observability must not hide the command's primary outcome; a broken
-        # exporter is surfaced by its own diagnostics and the command proceeds.
-        if debug:
-            print(f"Tracing configuration failed: {exc}", file=sys.stderr)
+    # Never initialize external exporters for the offline demo.
+    if args.command != "demo":
+        _configure_tracing(debug)
 
     group = COMMAND_GROUPS.get(args.command)
     if group is not None:
@@ -150,6 +141,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     finally:
         if client is not None:
             client.close()
+
+
+def _configure_tracing(debug: bool) -> None:
+    # CLI commands run in a fresh process, unlike the HTTP runtime which
+    # configures tracing during application startup. Honor the same env
+    # contract here so one-shot ``seocho run`` executions are observable.
+    try:
+        from ..tracing import configure_tracing_from_env
+
+        configure_tracing_from_env()
+    except Exception as exc:
+        # Observability must not hide the command's primary outcome; a broken
+        # exporter is surfaced by its own diagnostics and the command proceeds.
+        if debug:
+            print(f"Tracing configuration failed: {exc}", file=sys.stderr)
 
 
 def _dispatch(client: Optional[Seocho], args: argparse.Namespace) -> int:
@@ -937,6 +943,24 @@ def _cmd_serve_http(args: argparse.Namespace) -> int:
 # legacy dispatch above; the parser contract tests hold the tree steady
 # while the remaining groups follow (seocho-vh0).
 # ----------------------------------------------------------------------
+
+def _register_demo(subparsers: Any) -> None:
+    subparsers.add_parser(
+        "demo",
+        help="Try a reviewed report offline (no credentials or server)",
+        description="Share a buyer-region definition across three agent roles using in-memory SQLite.",
+    )
+
+
+def _run_demo(args: argparse.Namespace) -> int:
+    from .demo import show
+
+    show()
+    return 0
+
+
+register_group(CommandGroup(name="demo", register=_register_demo, handle=_run_demo))
+
 from . import ontology as _ontology_group  # noqa: E402
 
 register_group(

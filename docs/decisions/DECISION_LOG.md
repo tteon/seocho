@@ -1,5 +1,16 @@
 # Decision Log
 
+## 2026-12-19
+
+- [Proposed] [ADR-0246](ADR-0246-ossie-import.md)
+  - reconcile imported roles and grouped PostgreSQL keys before report lookup
+
+- [Proposed] [ADR-0245](ADR-0245-verified-sql.md)
+  - let agents reuse reviewed report definitions and execute fresh SQL
+
+- [Proposed] [ADR-0244](ADR-0244-role-sql.md)
+  - share relationship prefixes and preserve fact identity in an optional SQLite metric
+
 ## 2026-12-18
 
 - [Proposed] [ADR-0242](ADR-0242-ontology-agent-runtime.md)

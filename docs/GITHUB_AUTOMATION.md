@@ -9,8 +9,16 @@ This guide intentionally lives under `docs/`, not `.github/README.md`. GitHub
 can display `.github/README.md` as the repository overview, which would hide the
 product-first root `README.md`.
 
+Basic CI first runs `uv run --locked --isolated seocho demo` on each
+supported Python version. The isolated environment has only core dependencies.
+The demo must withhold the answer when the reviewer withdraws approval.
+
 Basic CI includes offline checks for the opt-in ontology memory SDK and
-authenticated router. The [disposable database check](AGENT_MEMORY.md#isolated-service)
+authenticated router. It exercises reviewed report reuse and bounded SQL routing
+with local SQLite fixtures. It also checks request-local draft isolation and
+visibility during optional evidence lookup. Synthetic Ossie and Auto Ontology
+documents cover role selection and grouped keys with a simulated catalog.
+Live PostgreSQL and converter checks run separately. The [disposable database check](AGENT_MEMORY.md#isolated-service)
 runs separately and requires local Docker images.
 
 ## What Belongs In `.github/`
@@ -141,6 +149,9 @@ The code-review connector is a separate account-backed service: its usage-limit
 comment is not a successful review, regardless of the CI result.
 
 ### Python implementation checks
+
+Basic CI binds the documented `Seocho.local` examples to its Python signature
+without opening a graph connection or sending a model request.
 
 Basic CI runs product-wide Ruff `E9,F` checks over `src/seocho`, `runtime` and
 `extraction`, excluding test directories and notebooks from this additional gate.

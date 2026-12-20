@@ -7,5 +7,13 @@ name = "seocho-ao-memory"
 version = "0.1.0"
 requires-python = ">=3.10"
 
+dependencies = ["seocho>=0.7.0.dev0"]
+
+[project.optional-dependencies]
+demo = ["psycopg[binary]>=3.1"]
+
+[tool.uv.sources]
+seocho = { path = "../.." }
+
 [tool.setuptools]
 packages = ["seocho_ao_memory"]

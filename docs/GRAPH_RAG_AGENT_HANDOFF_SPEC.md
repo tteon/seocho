@@ -375,3 +375,422 @@ issuing a new receipt. A replacement invalidates the previous reference
 even if the value stays equal. Treat empty responses as a stop signal.
 Read the envelope status before retrying a stale projection. See the
 [client and isolated service](AGENT_MEMORY.md#using-the-client).
+
+## Reuse a reviewed SQL report
+
+Run `uv run python examples/verified_report.py`. A sales analyst defines
+revenue by buyer region for small accounts. A reviewer confirms the
+relationship path, sale grain, USD unit, filters and ordered output.
+An assistant changes just the year. The example prints 200 for 2024
+and 30 for 2025 using a local SQLite snapshot.
+
+Use `seocho.semantic_layer.sql_router.Router.run` with an authenticated
+scope, authorized connection, immutable dataset catalog and independently
+specified output names and types. The host picks exactly one input.
+
+| Request | Work done | Model calls | Logical receipt checks |
+| --- | --- | ---: | ---: |
+| `plan` | Compile an explicit host plan | 0 | 0 |
+| `lookup` | Resolve each column through its own relationship path | 0 | 0 |
+| `previous` with optional `changes` | Read, verify, compile, execute and recheck | 0 | 2 |
+| `menu` | Validate 2–8 alternatives and request one index | At most 1 | 0 |
+
+This is a typed interface. The host resolves intent, approves every plan
+and edit, and provides the output independently of model suggestions.
+Never downgrade a failed reference to a direct plan. Never accept plans,
+catalogs, SQL, receipts or credentials from untrusted clients.
+
+### Bind a column to a role
+
+Use `report_paths.Lookup` only with a trusted, versioned dataset. For
+example, `Column("customers", "region", ("buyer",))` pins buyer region.
+Bind the segment filter separately. Leaving a path unspecified requires a
+unique directed simple path from the fact table, even if an alternative
+is longer. A literal empty path specifies the fact itself. Discovery
+stops on ambiguity, an incomplete search beyond eight edges or more than
+4,096 edge examinations per lookup. Discovery also refuses indexes above
+4,096 edges. Fact and explicitly bound columns skip the index build.
+Explicit routes still need an exact
+catalog field and the compiler checks the keys.
+
+Pass `required_filters=("year", "segment")` to require both names on
+each candidate and on a revised plan. The host authorizes filter values
+and the database enforces access restrictions.
+
+### Check imported Ossie roles before report lookup
+
+When both buyer and billing customer point at the same table, a table
+pair cannot tell an agent which region to group by. Keep the original
+Ossie source, the native conversion and the matching Auto Ontology
+(AO) export. The host owns these authorized inputs. Never let a model
+supply the documents, approval, scope or connection.
+
+Run the [offline example](https://github.com/tteon/seocho/blob/main/examples/audit_ossie_import.py) in an AO
+environment with SEOCHO, PyYAML and the NVIDIA Ossie converter installed.
+Use trusted, bounded local files. Treat the output as private schema data.
+
+```sh
+python examples/audit_ossie_import.py AutoOntologyTPCH.yaml OrderLineItem Nation nation_name
+```
+
+The [Apache fixture](https://github.com/apache/ossie-converters/blob/ba8c7b8eb9be74f46a75c0389f2057f463e7eeb6/ontology/tests/fixtures/specs/AutoOntologyTPCH.yaml)
+has three routes through customer, supplier or part supplier. Expect
+`AMBIGUOUS_PATH` and no selection. Add `--exported export.yaml` to compare
+an AO native export. This example makes no database connection. It cannot
+verify foreign keys or authorize a report.
+
+For a bundle, convert the sole embedded semantic model and keep its
+EntityType mappings separately. For a plain semantic model use AO Term
+names. Supply validated native documents as
+`AutoOntologyModelDocument.model_validate(...).model_dump(mode="json")`
+so AO applies defaults. Each term must represent one qualified table.
+The audit supports pass-through identifiers, ordered entity keys,
+ManyToOne and reversed OneToMany roles. Invalid identities or unsupported
+models raise `Clarify`. Metadata comparison ignores generated IDs and
+descriptive text. It covers represented tables, keys, term attributes,
+grouped joins, physical FK pairs and semantic FK eligibility, method and
+verification. It cannot detect data changes.
+
+On a single authorized, stable, read-only PostgreSQL transaction with
+a trusted search path, use the actual data catalog and the host's
+independently approved `verified_sql.Dataset`. The host supplies
+`workspace_id`, `dataset_id` and a revision that changes with data,
+permissions or meaning. Here the approved catalog names two roles
+`buyer` and `bill_to`. The host has confirmed buyer for this grouping.
+
+```python
+from seocho.semantic_layer.ossie_import import Binding, ImportAudit, Reference
+from seocho.semantic_layer.report_paths import Lookup
+
+audit = ImportAudit(
+    source, converted, exported=exported, db=db,
+    workspace_id=data.workspace_id, dataset_id=data.dataset_id,
+    revision=data.catalog.version,
+)
+group = Reference("sales/group/0", "orders", "customers", "region")
+finding = audit.inspect(group)
+# Persist this pair only upon explicit host approval for this occurrence.
+pin = Binding(finding.fingerprint, ("buyer",))
+column = audit.report_column(data, group, pin)
+lookup = Lookup(data.catalog.version, (column,), metric="revenue", unit="USD")
+report = router.run(scope, db, data, expected, lookup=lookup, required_filters=())
+```
+
+Use the existing router with the same transaction and independent output
+contract. The example assumes no required filters. When filters are
+required, inspect each filter separately and add it to the lookup.
+On later requests rebuild the audit from current snapshots and use the
+original pin. Never refresh the fingerprint automatically. The fingerprint
+detects changes. Authorization and review remain with the host. Discard
+the audit and derived columns when the snapshot ends. Do not fall back
+to plain discovery on failure.
+
+- `inspect` exposes each candidate's named hops and flags. No path,
+  an unknown field, stale binding, exhausted search or missing evidence
+  leaves `selected` unset. Search allows 4,096 edge checks and eight
+  hops. Even a shorter route needs approval on a tie.
+- `Finding.check_hint` checks structured, directed AO key pairs. Consecutive
+  components of one composite hop can appear in any order. A missing pair
+  yields `PARTIAL_COMPOSITE`. Duplicate components, changed endpoints and a
+  shorter route yield `ROUTE_MISMATCH`. Wrong key pairs yield `ROLE_MISMATCH`.
+  Malformed components and method or trim transformations are unsupported.
+  `KEYS_MATCH` describes only key identity.
+- `report_column` requires a matching post-import projection, a PostgreSQL
+  snapshot in the public schema and exact approved field and edge keys.
+  A grouped join lost to a parallel sibling requires an explicit pin,
+  one surviving known sibling, every physical and semantic pair and a
+  validated, mandatory PostgreSQL FK covering the whole tuple. A semantic
+  veto blocks it. A changed projection blocks every column.
+- Use `role_sql.CompositeEdge("orders", "customers",
+  (("tenant", "org"), ("buyer", "id")))` for a grouped PostgreSQL
+  target key. All pairs share one alias. The verified compiler checks
+  the complete primary key and types. Facts still require a single
+  primary key. SQLite rejects composite roles. No SQL from the source
+  document is executed.
+
+#### Run the approved report with current import checks
+
+For a later request, the host can pass the original group pin and fresh,
+authorized documents to the router. Use the same transaction and output
+contract as above. Here the month is local to the fact and the host has
+approved the value and requires that filter. The host supplies one ordered
+sequence of AO hop dictionaries from a single suggested route per occurrence.
+Never concatenate alternative suggestions or send a SQL string.
+
+```python
+from seocho.semantic_layer.ossie_import import ImportedColumn, ImportedReport
+
+month = Reference("sales/filter/0", "orders", "orders", "fiscal_month")
+request = ImportedReport(
+    source=source, converted=converted, exported=exported,
+    workspace_id=data.workspace_id, dataset_id=data.dataset_id,
+    revision=data.catalog.version,
+    fields=(ImportedColumn(group, pin, tuple(ao_hops)),),
+    filters=((ImportedColumn(month), approved_month),),
+    metric="revenue", unit="USD",
+)
+report = router.run(
+    scope, db, data, expected, imported=request, required_filters=("fiscal_month",)
+)
+for check in report.hint_checks:
+    print(check.occurrence, check.status, check.path)
+```
+
+The `imported_sql` route rebuilds one audit, resolves each occurrence separately
+and runs the ordinary parameterized compiler with its grain and access checks.
+Use up to eight fields and eight equality filters, with at least one reference.
+A distinct occurrence ID is required even when grouping and filtering on the
+same column. Without a pin both catalogs must resolve uniquely. Conflicting
+hints require clarification. A partial composite can only use the complete
+verified key. A valid host pin and matching metadata allow the approved path
+to run despite a conflicting suggestion. No hint can override review flags,
+stale approvals, missing foreign keys or a missing required filter.
+
+The host must validate the requested metric, permitted filter values and
+evidence before constructing this object. Treat a model choice as a proposal.
+`Clarify` ends this attempt. Request clarification or a fresh review and
+never forward the failed input to a memory writer. The route performs no
+model call, memory write or result reuse. Existing routes return an empty
+`hint_checks` tuple.
+
+### Publish and reuse
+
+Register the `sql_handoff.RULE` binding in an approved ontology.
+Call `Handoff.propose`, sync the projection, then have an independent
+reviewer call `approve` with a separately checked plan, output and
+evidence reference. Sync again before sharing the opaque key. Keep
+`Reviewed.to_json()` in a protected host store and restore its exact
+string with `Reviewed.from_json()`. The example uses an in-process
+mapping. The host provides persistence and retention. Protect filters,
+identities, evidence, prompts, changes and results from logs.
+
+The default freezes every filter. Both participants must provide the same
+`allowed_edits` at proposal and approval, for example
+`((Change("year", 2024, 2025),),)`. The reader may request one complete
+ordered group using `changes=(Change("year", 2024, 2025),)`. Up to 32
+alternatives of 1 to 8 changes are allowed. Combining groups needs its own
+review. The fingerprint covers the alternatives. A value-only edit reuses
+the statement compiled on this transaction and replaces its bound arguments.
+
+Use a reviewed `Change("year", 2024, 2025)` to replace a filter or an explicit
+`None` after value to remove it. The host must authorize any broadening.
+Keep mandatory access constraints in the database. Adding a filter needs
+a new plan. Each edit starts at the saved definition. The returned
+`prior_receipt` covers that definition only. Check `applied_changes`,
+`effective_plan` and the new rows separately. To retire a definition call `withdraw`
+and sync. Never reuse a result after its authorization expires.
+
+### Confirm a saved report before reuse
+
+A saved report can group by the buyer's region even when the next request
+asks about the seller. The totals could be identical. In an interactive host
+use a preview to show the role for each field and filter, then require a
+fresh selection. Keep the preview on the server. Do not infer approval from
+the report key or a model reply.
+
+```python
+from seocho.semantic_layer.sql_router import Budget, Confirmed
+from seocho.semantic_layer.verified_sql import Change, Plan
+
+required = ("year",)
+preview = router.preview(
+    scope, db, data, expected, previous=key, required_filters=required,
+    changes=(Change("year", 2024, 2025),),
+)
+# Display these pairs with the measure, unit, catalog version and review revision.
+groups = tuple(zip(preview.plan.fields, preview.field_roles, strict=True))
+filters = tuple(zip(preview.plan.filters, preview.filter_roles, strict=True))
+```
+
+For example, show **Revenue in USD, grouped by buyer region, year 2025,
+buyer segment small**. A local field has an empty role path. Offer a way
+to cancel or pick a different definition. Release the read transaction
+while waiting. After a deliberate choice, reconstruct the request from
+the user's selected controls. Use current access and a fresh snapshot.
+
+```python
+requested = Plan(
+    "v1", ("region",), (("year", 2025), ("segment", "small")), "revenue", "USD"
+)
+result = router.run(
+    scope, db, data, expected, required_filters=required,
+    confirmed=Confirmed(preview, requested), budget=Budget(memory_reads=3),
+)
+```
+
+The preview compiles with one receipt read and runs no report. The
+`confirmed_sql` route checks the live review before compilation, again
+after the grain guard just before dispatch, and after reading the result.
+The three reads require an explicit budget. The existing `previous` route
+continues to use two. Use a fresh `Usage` per operation. No model call is
+needed. The consumer, dataset, role paths, effective plan, output, edits,
+required filters and review must match. A changed binding or a lost grant
+ends the attempt. Request a new selection after a change.
+
+The review identifier covers the reviewed record and revision references.
+It is for correlation within the trusted host. It confers no authority.
+Keep the preview scoped to a single decision and discard it on completion,
+expiry or cancellation. The host handles expiry and replay protection.
+These are point-in-time checks. Revocation can race a check and a database
+operation. Enforce access to the underlying rows in the database.
+
+### Model and execution limits
+
+The default budget disables models. To enable selection, pass a trusted
+`Selector` and a positive `Budget` for calls, input and output tokens.
+Supply only authorized, redacted questions and labels. Use the optional
+`Menu.previous_question` field to distinguish a previous turn from the
+current instruction. The adapter must account for the full chat template,
+set a timeout, cap generation and turn retries off. Provider usage is
+checked again on return. Inspect `choice_index` against the original
+menu. A well-formed index can still express the wrong choice. Use a
+fresh `Usage` object to inspect failed attempts. Ask for clarification
+on ambiguity, invalid bindings, a stale receipt or an exceeded budget.
+
+For named Chat Completions calls, supply `ToolSelector(count, complete)`
+in place of the plain text adapter. Both callbacks receive the request
+including the tool schema. The model chooses an index via `choose_report`.
+Return the provider response with one completed call and positive integer
+usage counts. The router rejects duplicate argument keys, extra fields,
+invalid indices, multiple calls, truncation and missing usage. An abstention
+of `-1` requests clarification. Missing or invalid counts stay unknown in
+the meter. The model never supplies SQL or changes the plan.
+
+#### Show a model suggestion without executing a report
+
+When the host already knows the intended role, use the typed plan or
+confirmed report directly. For an unresolved choice, show the authorized
+options. Call `suggest` only if the user wants help interpreting them.
+For example, the buyer and seller roles may have different output names.
+
+```python
+from seocho.semantic_layer.sql_router import Budget, Menu, Usage
+
+menu = Menu(
+    "Which region should I use?",
+    (("Buyer's region", buyer_plan), ("Seller's region", seller_plan)),
+)
+meter = Usage()
+hint = router.suggest(
+    scope, db, data, menu, (buyer_output, seller_output),
+    required_filters=("year",), usage=meter,
+    budget=Budget(model_calls=1, input_tokens=4096, output_tokens=128),
+)
+```
+
+The host supplies two to eight approved alternatives and one output contract
+per option in order. The router compiles each option, checks permission and
+sends only the redacted question, optional previous question and labels in
+the selection prompt. The adapter must follow the accounting rules above.
+The result contains `choice_index`, `label` and `usage`. Show it as an
+unconfirmed suggestion alongside the original options. Never select a
+default, infer consent from a suggestion or carry an index into another menu.
+
+The call reads schema metadata. It does not execute a report, read a
+saved review or publish a plan. A provider can still guess on an ambiguous
+question. On `Clarify` ask for a decision without retrying. On access loss
+discard the menu. After a decision validate the selected role, current
+bindings, required filters and permissions again on a fresh snapshot.
+`run(menu=...)` retains its original behavior of executing the model's
+choice and is unsuitable for this confirmation flow.
+
+Interactive hosts can opt into `tool_routing.next_action` separately.
+Pass the remaining call and turn budgets including this step. Derive
+availability from the tools offered now, the wallet and submission rules.
+The helper may suggest asking, reserving a submission, letting the model
+choose or stopping. Validate the returned call and its arguments in the
+host. The helper does not run tools or establish that an answer is correct.
+
+SQLite requires a transaction with `query_only` enabled on `main`.
+PostgreSQL requires a read-only repeatable-read or serializable
+transaction on `public`. Supply a trusted search path, statement timeout,
+scoped privileges and a new snapshot for fresh data. Use one primary key
+per table and explicit paths of up to eight edges. Select up to eight
+fields, eight equality filters and an optional integer sum. The compiler
+supports integer and text plus PostgreSQL fixed-width character and UUID
+keys. Preserve native padding. Null output values, non-integral measures
+and oversize results stop execution. An empty grouped result stays empty.
+The row limit defaults to 100 and can be raised to 1,000. Validation can
+scan the fact table. SQLite text primary keys also incur a duplicate check
+under the join column's collation, which can differ from the index's.
+PostgreSQL rejects composite keys even if a component has a user-defined
+type. To check this on a disposable database, try a dimension with
+`PRIMARY KEY (id, region)` where `region` is an enum. Joining one order
+worth 100 by `id` to two matching versions would count 200. The compiler
+must reject this target before execution. A row cap does not bound intermediate work or bytes.
+
+The host owns catalog versioning, evidence currency and DB identity.
+Record the data snapshot separately if a result needs an audit trail.
+The receipt checks bracket the read. They cannot atomically lock external
+permissions, the graph and the data source together. See
+[ADR-0245](decisions/ADR-0245-verified-sql.md).
+
+## Hold an unverified SQL draft while clarifying a role
+
+Interactive hosts may use `seocho.semantic_layer.interactive_sql` when
+a tool refuses a submission or a role is unresolved. This helper has
+no database or provider connection. The trusted host owns admission,
+current authorization, validation, budget accounting and cancellation.
+
+```python
+from seocho.semantic_layer.interactive_sql import PendingSQL, Turn
+
+turn = Turn(scope, request_id, "first", "sales", catalog_version, policy_version)
+pending = PendingSQL(turn, ("customer-role",))
+pending.hold(turn, draft)
+action = pending.action(
+    turn, turns_left=2, tools_left=2, can_ask=False, can_submit=True
+)
+assert action == "stop"
+```
+
+Use one serialized owner for each slot. Construct the turn from current
+authenticated state on every operation. Pass opaque references for the
+session, versions and evidence. The host identifies unresolved issues
+before holding a draft. An empty set means the host has no outstanding
+questions. If new issues appear, start a new slot. A fallback answer,
+an unavailable question tool or an exhausted wallet never resolves an
+issue. Record a confirmation only after the host verifies the answer
+against that specific issue.
+
+```python
+pending.confirm(
+    turn, "customer-role", evidence_ref=verified_ref, preserves_draft=True
+)
+refs = pending.resolutions(turn)
+candidate = pending.take_for_validation(
+    turn, turns_left=1, tools_left=1, can_submit=True
+)
+```
+
+A correction requires `preserves_draft=False`. It discards the draft.
+A successful take consumes it once. Treat the candidate as untrusted
+and apply the host's normal SQL safeguards. Never pass it to the reviewed
+report store or execute it on the strength of a confirmation. Close the
+slot on cancellation, expiry or phase change. Avoid logging or persisting
+the slot, its evidence references and its contents.
+
+Hosts with an optional wait before the first submission can call
+`submission_window(turns_left=..., tools_left=..., can_submit=..., blocked=..., needs_clarification=...)`.
+Include the current decision in both budgets. `continue` leaves the host
+policy in charge. On the last opportunity `offer_submit` permits the host
+to drop just its optional delay. A blocked reply, outstanding question,
+unavailable tool or exhausted budget returns `stop` at that boundary.
+The host still checks the tool arguments, permitted SQL and result.
+This helper never confirms an answer or submits one.
+
+For additional context, use `select_evidence(ranked, visible)` with up to
+six distinct visible IDs. Supply a scoped `dependencies` reader only for
+questions that need linked definitions. At most three lexical anchors
+are expanded, inspecting at most five children each. Skip hidden IDs,
+preserve anchor order and fill remaining slots from the ranking. With a
+limit above three, links may fill spare slots even if only one lexical
+match was found. An absent reader or a limit of three or less skips
+graph access. The host
+must bound bytes, tokens and reader cost separately. A linked candidate
+can displace a useful lexical match. It never confirms a role.
+
+These controls extend [ADR-0245](decisions/ADR-0245-verified-sql.md).
+They leave existing loops unchanged. Run
+`uv run pytest -q tests/seocho/test_interactive_sql.py` for the offline
+state transitions and retrieval controls.

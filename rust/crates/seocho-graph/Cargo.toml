@@ -6,10 +6,11 @@ license.workspace = true
 description = "Execute reviewed SEOCHO graph reads over Bolt"
 
 [dependencies]
+futures-util = "0.3"
 neo4rs = "0.8.1"
 seocho-query = { path = "../seocho-query" }
 serde_json = "1"
-tokio = { version = "1", features = ["macros", "rt", "time"] }
+tokio = { version = "1", features = ["macros", "rt", "sync", "time"] }
 
 [lints]
 workspace = true

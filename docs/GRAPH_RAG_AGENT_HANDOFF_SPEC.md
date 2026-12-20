@@ -365,6 +365,76 @@ Use integer amounts in an approved unit. Other result types fail the read. The t
 not guarantee cancellation at the server. Configure server limits too.
 Recheck access and source freshness before using a result in an answer.
 
+## Scoped aggregate routing
+
+Use `seocho_graph::routing` in a long-running Rust host when one reviewed
+sum or edge count spans disjoint facts. Continue using `Aggregate` for a
+single workspace. Cross-partition paths, distinct counts, averages and
+unreviewed Cypher are outside this API. See [ADR-0247](decisions/ADR-0247-scoped-aggregate-routing.md).
+
+1. Allocate one `Pool` per canonical instance and database. Reuse its
+   `Arc` across routers and give each authenticated caller a shared
+   `CallerLimit`. The host owns authentication, endpoint identity,
+   database aliases, read-only credentials and connection caps.
+2. Pin an approved `Binding`, unit and immutable snapshot in a `Manifest`.
+   Each `Shard` owns a workspace and one or more equivalent replica pools.
+   Verify entity identity and disjointness upstream. Each shard must
+   have one matching anchor and complete, nonempty coverage. Compare
+   against independent required IDs in `Router::new`. A missing required
+   shard fails construction. The limit is 64 shards.
+3. Pass a model's typed `Selection`, one time budget and a fast synchronous
+   authorization callback to `execute`. Validate the entire target against
+   current grants and trusted snapshot metadata at planning, dispatch and
+   publication. Keep snapshot data immutable throughout. The router cannot
+   create a transaction spanning servers or preempt a blocking callback.
+4. Publish only a successful report. Each part records its shard, target,
+   unit, definition and version. Keep this internal routing provenance
+   within the trust boundary. Use a fresh manifest on a catalog change.
+
+| Operator decision | Behavior |
+| --- | --- |
+| Default | Sequential statements, one per required shard. |
+| `scheduling(2, false)` | Up to two concurrent statements for this request. |
+| `scheduling(2, true)` | Batch up to eight same-pool workspaces per statement when their count exceeds two or the observed free slots. Requires Cypher variable scope clauses. |
+| More than one approved copy | Pick the most free statement slots, breaking ties in declaration order. No failover to another replica during a read. |
+| Caller at capacity | Return `Busy` before planning. Pool waits instead share the request deadline. |
+
+Free slots are a scheduling hint. The semaphore bounds client statements.
+One batch can still perform eight traversals. Each statement reports
+routing queue time and driver time including checkout, retries and
+consumption. Configure a database transaction timeout. A caller deadline
+cannot guarantee immediate cancellation of server work. CPU contention,
+memory isolation and cross-process admission require deployment controls.
+
+### Reproduce the live routing test
+
+Use four disposable local DozerDB instances. The checked-in test reads
+only loopback endpoints. Set `PORT_shared`, `PORT_multi`, `PORT_left`,
+`PORT_right` and matching `KEY_*` secrets for their temporary `neo4j`
+accounts. On the multi instance create an empty `east` database and wait
+until online. Leave database `absent` and workspace `missing` undefined.
+
+Run [pages.cypher](../rust/crates/seocho-graph/tests/pages.cypher) once
+per workspace in an empty fixture. For each side use both `n=32` and
+`n=2048`. Supply `ws` as the side followed by n, such as `a32`. Set
+`factor=1` on side a and `factor=2` on side b.
+
+| Instance | Database | Sides |
+| --- | --- | --- |
+| shared | neo4j | a and b |
+| multi | neo4j | a |
+| multi | east | b |
+| left | neo4j | a |
+| right | neo4j | b |
+
+From `rust/`, run `cargo test --locked -p seocho-graph --test routing -- --ignored`.
+For each layout, check both sizes under sequential, batch-enabled sequential
+and batch-enabled parallel scheduling. Expected sums are 1,584 and
+6,294,528. Each workspace includes six decoys. The test also checks an
+empty workspace, revoked publication grant, missing database and reuse
+after failure. This is a correctness fixture. It cannot establish a
+production throughput threshold or tenant isolation.
+
 ## Opt-in reviewed fact handoff
 
 For a registered question, pass the answer ID to the next agent and

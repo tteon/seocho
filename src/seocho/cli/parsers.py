@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 from typing import Any
+from ..domains.filings import BUNDLE_PRESETS
 from .options import LOCAL_PROVIDERS, add_client_options as _add_client_options
 
 
@@ -553,14 +554,14 @@ def register_local_commands(subparsers: Any) -> None:
     bundle_export_parser.add_argument(
         "--prompt-preset",
         default=None,
+        metavar="PRESET",
         choices=[
             "general",
-            "finance",
             "legal",
             "medical",
             "research",
             "rdf_general",
-            "rdf_fibo",
+            *BUNDLE_PRESETS,
         ],
         help="Optional extraction prompt preset to serialize into the portable bundle",
     )

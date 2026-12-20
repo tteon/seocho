@@ -67,7 +67,7 @@ graph TD
 
     subgraph Debate_Mode[Parallel Debate Mode]
         Debate -->|Fan-out| A1[Agent_kgnormal]:::agent
-        Debate -->|Fan-out| A2[Agent_kgfibo]:::agent
+        Debate -->|Fan-out| A2[Agent_catalog]:::agent
         Debate -->|Fan-out| AN[Agent_...]:::agent
         A1 --> Collect[Collect]:::pipeline
         A2 --> Collect

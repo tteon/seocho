@@ -46,15 +46,6 @@ nodes:
       name:
         type: STRING
         index: 'TRUE'
-  FinancialMetric:
-    description: 'Auto-discovered node type: FinancialMetric'
-    properties:
-      id:
-        type: STRING
-        constraint: UNIQUE
-      name:
-        type: STRING
-        index: 'TRUE'
   Location:
     description: 'Auto-discovered node type: Location'
     properties:

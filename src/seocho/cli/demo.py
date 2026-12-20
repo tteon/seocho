@@ -1,4 +1,4 @@
-"""One agent defines revenue by buyer region. Another checks it. A third reuses it."""
+"""One agent defines items by origin region. Another checks it. A third reuses it."""
 
 import sqlite3
 from collections.abc import Iterator
@@ -23,33 +23,33 @@ AUTHOR, REVIEWER, READER = (
 )
 DATA = Dataset(
     "demo",
-    "shop",
-    "sales",
+    "warehouse",
+    "shipments",
     "id",
     Catalog(
         "v1",
-        {r: Edge("sales", r, "customers", "id") for r in ("buyer", "seller")},
+        {r: Edge("shipments", r, "sites", "id") for r in ("origin", "destination")},
         {
-            "region": Field("customers", "region", ("buyer",), "TEXT", "directory"),
-            "seller_region": Field(
-                "customers", "region", ("seller",), "TEXT", "directory"
+            "region": Field("sites", "region", ("origin",), "TEXT", "directory"),
+            "destination_region": Field(
+                "sites", "region", ("destination",), "TEXT", "directory"
             ),
-            "segment": Field("customers", "segment", ("buyer",), "TEXT", "directory"),
-            "year": Field("sales", "year", (), "INTEGER", "calendar"),
+            "segment": Field("sites", "segment", ("origin",), "TEXT", "directory"),
+            "year": Field("shipments", "year", (), "INTEGER", "calendar"),
         },
-        {"revenue": Sum("sales", "id", "amount", "USD", "ledger")},
+        {"items": Sum("shipments", "id", "pieces", "items", "dispatch")},
     ),
 )
 REPORT = Plan(
-    "v1", ("region",), (("year", 2024), ("segment", "small")), "revenue", "USD"
+    "v1", ("region",), (("year", 2024), ("segment", "small")), "items", "items"
 )
-OUTPUT = (("region", "TEXT"), ("revenue", "INTEGER"))
+OUTPUT = (("region", "TEXT"), ("items", "INTEGER"))
 DDL = """
-CREATE TABLE customers(id INTEGER PRIMARY KEY, region TEXT, segment TEXT);
-CREATE TABLE sales(id INTEGER PRIMARY KEY, buyer INTEGER, seller INTEGER,
-                   year INTEGER, amount INTEGER);
-INSERT INTO customers VALUES(1,'east','small'),(2,'west','large');
-INSERT INTO sales VALUES(1,1,2,2024,100),(2,1,2,2024,100),(3,2,1,2024,90),
+CREATE TABLE sites(id INTEGER PRIMARY KEY, region TEXT, segment TEXT);
+CREATE TABLE shipments(id INTEGER PRIMARY KEY, origin INTEGER, destination INTEGER,
+                   year INTEGER, pieces INTEGER);
+INSERT INTO sites VALUES(1,'east','small'),(2,'west','large');
+INSERT INTO shipments VALUES(1,1,2,2024,100),(2,1,2,2024,100),(3,2,1,2024,90),
                         (4,1,2,2025,30),(5,2,1,2025,50);
 """
 
@@ -57,7 +57,7 @@ INSERT INTO sales VALUES(1,1,2,2024,100),(2,1,2,2024,100),(3,2,1,2024,90),
 def policy(scope: Scope) -> Access:
     if scope not in (AUTHOR, REVIEWER, READER):
         raise PermissionError("unrecognized caller")
-    sources = {"reports", "shop", "directory", "calendar", "ledger"}
+    sources = {"reports", "warehouse", "directory", "calendar", "dispatch"}
     if scope != READER:
         sources.add(DRAFT)
     if scope != AUTHOR:
@@ -111,7 +111,7 @@ def publish(memory: Handoff, db: sqlite3.Connection) -> str:
     memory.agent.sync("demo")
     # The reviewer checks the requested role, unit, filters and output independently.
     checked = Plan(
-        "v1", ("region",), (("year", 2024), ("segment", "small")), "revenue", "USD"
+        "v1", ("region",), (("year", 2024), ("segment", "small")), "items", "items"
     )
     key = memory.approve(
         REVIEWER,
@@ -128,7 +128,7 @@ def publish(memory: Handoff, db: sqlite3.Connection) -> str:
 
 
 @contextmanager
-def shop() -> Iterator[tuple[sqlite3.Connection, Handoff, str, Router]]:
+def warehouse() -> Iterator[tuple[sqlite3.Connection, Handoff, str, Router]]:
     """Build a disposable catalog, an approval and a separate reader."""
     journal, graph = InMemoryJournal(), InMemoryGraph()
     writer = OntologyAgent(journal, graph, policy)
@@ -145,8 +145,8 @@ def shop() -> Iterator[tuple[sqlite3.Connection, Handoff, str, Router]]:
 
 def show() -> None:
     print("Offline demo | SQLite sample data | three scripted agent roles")
-    with shop() as (db, memory, key, router):
-        print("Analyst and reviewer agreed on buyer region for small accounts.")
+    with warehouse() as (db, memory, key, router):
+        print("Analyst and reviewer agreed on origin region for small sites.")
         first = router.run(READER, db, DATA, OUTPUT, plan=REPORT)
         follow_up = router.run(
             READER,

@@ -1,0 +1,1 @@
+Pump P7 has sensor S7. Sensor S7 made observation O17 of the pump temperature.

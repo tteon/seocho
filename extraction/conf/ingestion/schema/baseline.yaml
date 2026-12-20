@@ -2,12 +2,8 @@ name: "baseline"
 
 prompts:
   extraction: |
-    You are an expert in financial and legal document analysis. Extract entities from the text below based on the specified categories.
-
-    **Target Entity Types:**
-    1. FINANCIAL_TERM (e.g., Revenue, Net Income, Assets, Debt Ratio, EBIT)
-    2. COMPANY_NAME (e.g., Samsung Electronics, Apple Inc., Tesla)
-    3. LEGAL_ENTITY (e.g., Patent, Contract, Lawsuit, Regulation)
+    Extract entities explicitly named in the source text.
+    Classify each as PERSON, ORGANIZATION, LOCATION or CONCEPT.
 
     **Input Text:**
     ---
@@ -19,10 +15,8 @@ prompts:
   linking: |
     You are an entity relationship analysis expert. Based on the **Extracted Entity List** and the **Source Text**, identify meaningful relationships between pairs of entities.
 
-    **Relation Types:**
-    1. INCREASED_BY (e.g., 'Revenue' increased by 'New Product Launch')
-    2. OWNS (e.g., 'Apple' owns 'Patent')
-    3. RELATED_TO (General association)
+    Use only relationships supported by the source text. Select WORKS_AT,
+    LOCATED_IN or RELATED_TO for each pair.
 
     **Extracted Entity List:**
     ---
@@ -50,7 +44,7 @@ schemas:
               description: "The exact entity text found in the document."
             type:
               type: "string"
-              enum: ["FINANCIAL_TERM", "COMPANY_NAME", "LEGAL_ENTITY"]
+              enum: ["PERSON", "ORGANIZATION", "LOCATION", "CONCEPT"]
               description: "The category of the entity."
           required: ["text", "type"]
           additionalProperties: false
@@ -73,7 +67,7 @@ schemas:
               description: "Object entity"
             relation_type:
               type: "string"
-              enum: ["INCREASED_BY", "OWNS", "RELATED_TO"]
+              enum: ["WORKS_AT", "LOCATED_IN", "RELATED_TO"]
               description: "Relationship type"
           required: ["source_entity", "target_entity", "relation_type"]
           additionalProperties: false

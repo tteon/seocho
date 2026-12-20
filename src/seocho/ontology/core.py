@@ -15,7 +15,7 @@ Quick start::
         nodes={
             "Company": NodeDef(
                 description="A registered business entity",
-                properties={"name": P(str, unique=True), "ticker": P(str, index=True)},
+                properties={"name": P(str, unique=True), "location": P(str, index=True)},
             ),
             "Person": NodeDef(
                 description="An individual",
@@ -124,7 +124,7 @@ class Property:
 
         name = Property(str, unique=True)
         age = Property(int, required=True, description="Age in years")
-        rating = Property(str, enum=["buy", "hold", "sell"])
+        state = Property(str, enum=["running", "idle", "offline"])
         score = Property(float, value_range=(0.0, 1.0))
     """
 
@@ -185,8 +185,8 @@ class NodeDef:
     # real-world entity. When set, identity is the tuple — not the first
     # ``unique=True`` property. This is the "distinguishing point" for
     # dimension-bearing entities: two documents that both mention a
-    # "Total revenue" FinancialMetric are the same node only when their
-    # (name, company, year) match, instead of collapsing on name alone.
+    # "Temperature" observation describe the same node only when their
+    # (name, sensor, time) match, instead of collapsing on name alone.
     # Empty == legacy behavior (single unique property / id is the key).
     identity_keys: List[str] = field(default_factory=list)
     # seocho-zfe D2-2: when True, this type's entities are the SAME real entity
@@ -363,9 +363,9 @@ class Ontology:
 
         Expected YAML structure::
 
-            graph_type: financial
+            graph_type: organization
             version: "1.0.0"
-            description: "Financial entity schema"
+            description: "Organization directory"
             nodes:
               Company:
                 description: "A registered business"
@@ -374,9 +374,14 @@ class Ontology:
                   name:
                     type: STRING
                     constraint: UNIQUE
-                  ticker:
+                  location:
                     type: STRING
                     index: true
+              Person:
+                properties:
+                  name:
+                    type: STRING
+                    constraint: UNIQUE
             relationships:
               WORKS_AT:
                 source: Person
@@ -577,9 +582,9 @@ class Ontology:
 
             {
               "@context": { ... },
-              "@id": "seocho:financial",
+              "@id": "seocho:organization",
               "@type": "seocho:Ontology",
-              "name": "financial",
+              "name": "organization",
               "version": "1.0.0",
               "nodes": {
                 "Company": {
@@ -1444,7 +1449,7 @@ class Ontology:
                     "direction": "outgoing",
                     "cardinality": "MANY_TO_ONE",
                     "safe": True,
-                    "fields": {"company_name": "name", "company_ticker": "ticker"},
+                    "fields": {"company_name": "name", "company_location": "location"},
                   }
                 ]
               }
@@ -1779,8 +1784,9 @@ class Ontology:
             "count",
             "list_all",
         ]
-        if self._supports_financial_metric_queries():
-            deterministic_intents.extend(["financial_metric_lookup", "financial_metric_delta"])
+        from ..domains import filings
+
+        deterministic_intents.extend(filings.supported_intents(self))
         return {
             "ontology_name": self.name,
             "package_id": self.package_id,
@@ -1836,7 +1842,7 @@ class Ontology:
             # seocho-uxs: when a composite identity is declared, the identity
             # is the TUPLE — a per-property UNIQUE on a member (e.g. name)
             # would wrongly reject two distinct entities that share that
-            # member (PTC's vs Tesla's "Total revenue"). Emit one composite
+            # member (two probes reporting temperature). Emit one composite
             # uniqueness constraint over the identity members instead, and
             # skip the per-member UNIQUE.
             identity = set(nd.identity_keys)
@@ -2381,14 +2387,6 @@ class Ontology:
             f"deterministic_intents=[{deterministic_intents}]"
         )
 
-    def _supports_financial_metric_queries(self) -> bool:
-        if "Company" not in self.nodes or "FinancialMetric" not in self.nodes:
-            return False
-        for rel in self.relationships.values():
-            if rel.source == "Company" and rel.target == "FinancialMetric":
-                return True
-        return False
-
     # ------------------------------------------------------------------
     # Merge
     # ------------------------------------------------------------------
@@ -2425,9 +2423,9 @@ class Ontology:
 
         Example::
 
-            finance = Ontology.from_jsonld("finance.jsonld")
+            catalog = Ontology.from_jsonld("catalog.jsonld")
             legal = Ontology.from_jsonld("legal.jsonld")
-            combined = finance.merge(legal)
+            combined = catalog.merge(legal)
             combined.to_jsonld("combined.jsonld")
         """
         merged_name = name or f"{self.name}+{other.name}"
@@ -2494,8 +2492,8 @@ class Ontology:
 
         Example::
 
-            base       = Ontology.from_ttl("fibo_base.ttl")
-            extension  = Ontology.from_ttl("fibo_fbc.ttl")
+            base       = Ontology.from_ttl("production.ttl")
+            extension  = Ontology.from_ttl("sensors.ttl")
             restricted = Ontology.from_ttl("restricted.ttl")
             composed = base.merge(extension).subtract(restricted)
             # or use the operator form:

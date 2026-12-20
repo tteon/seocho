@@ -13,12 +13,14 @@ import json
 from pathlib import Path
 
 from ..exceptions import SeochoError
+from . import domain_ontology
 
 
 def register(subparsers) -> None:
     ontology_parser = subparsers.add_parser("ontology", help="Offline ontology governance helpers")
     ontology_subparsers = ontology_parser.add_subparsers(dest="ontology_command", required=True)
 
+    domain_ontology.register(ontology_subparsers)
     ontology_check_parser = ontology_subparsers.add_parser("check", help="Validate one ontology definition")
     ontology_check_parser.add_argument("--schema", required=True, help="Ontology file (JSON-LD, YAML, or TTL)")
     ontology_check_parser.add_argument("--json", dest="output_json", action="store_true", help="Emit JSON")
@@ -107,7 +109,7 @@ def register(subparsers) -> None:
     )
     ontology_select_parser.add_argument(
         "--candidates", required=True,
-        help="Comma-separated name=path pairs, e.g. lean=fibo_minus.jsonld,rich=fibo_plus.jsonld",
+        help="Comma-separated name=path pairs, e.g. lean=core.jsonld,rich=extended.jsonld",
     )
     ontology_select_parser.add_argument(
         "--corpus", required=True,
@@ -268,6 +270,9 @@ def register(subparsers) -> None:
 
 
 def handle(args: argparse.Namespace) -> int:
+    if args.ontology_command in {"modules", "compose"}:
+        return domain_ontology.handle(args)
+
     from ..ontology_governance import (
         build_ontology_governance_report,
         check_ontology,

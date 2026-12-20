@@ -32,7 +32,7 @@ def _probe_with(available):
 # ---- decision table ---------------------------------------------------------
 
 def test_structured_when_resolved_and_period_present():
-    hint = arbitrate(_resolved(), probe_fn=_probe_with(["fiscal:2024:FY", "fiscal:2023:FY"]))
+    hint = arbitrate(_resolved(), ontology_id="finance", probe_fn=_probe_with(["fiscal:2024:FY", "fiscal:2023:FY"]))
     assert hint.route == STRUCTURED
     assert hint.graph_has_data and hint.ontology_id == "finance"
     assert hint.concept_id == "metric:Revenue"
@@ -88,7 +88,7 @@ def test_make_graph_probe_reads_periods():
             assert "concept_id" in cypher and params["cik"] == "0000320193"
             return [{"periods": ["fiscal:2024:FY", "fiscal:2023:FY"]}]
 
-    probe = make_graph_probe(_Store(), database="db", workspace_id="ws")
+    probe = make_graph_probe(_Store(), database="db", workspace_id="ws", ontology_id="finance")
     res = probe(_resolved())
     assert res.entity_has_concept
     assert set(res.available_periods) == {"fiscal:2024:FY", "fiscal:2023:FY"}
@@ -99,10 +99,10 @@ def test_make_graph_probe_swallows_errors_and_handles_missing_slots():
         def query(self, *a, **k):
             raise RuntimeError("bolt down")
 
-    assert make_graph_probe(_Boom())( _resolved()).entity_has_concept is False
+    assert make_graph_probe(_Boom(), ontology_id="finance")( _resolved()).entity_has_concept is False
     # no cik/concept -> no query attempted
     empty = ObservationSlots()
-    assert make_graph_probe(_Boom())(empty).entity_has_concept is False
+    assert make_graph_probe(_Boom(), ontology_id="finance")(empty).entity_has_concept is False
 
 
 # ---- v2: multi-ontology manifest selection ----------------------------------

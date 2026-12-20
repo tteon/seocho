@@ -25,6 +25,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from seocho.domains import filings
 from seocho.ontology import Ontology
 
 
@@ -62,7 +63,7 @@ class PromptTemplate:
     Example::
 
         custom = PromptTemplate(
-            system="You are a FIBO expert. Extract financial entities.\\n{{entity_types}}",
+            system="Extract the listed entities.\\n{{entity_types}}",
             user="Document:\\n{{text}}",
         )
         s = Seocho(ontology=onto, graph_store=store, llm=llm,
@@ -101,28 +102,6 @@ PRESET_PROMPTS: Dict[str, PromptTemplate] = {
             'Relationships: {"source": "id", "target": "id", "type": "TYPE", "properties": {}}'
         ),
         user="Text to extract:\n{{text}}",
-    ),
-    "finance": PromptTemplate(
-        system=(
-            "You are a financial domain expert specializing in the Financial Industry Business Ontology (FIBO).\n"
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Extract financial entities of these types:\n{{entity_types}}\n\n"
-            "Extract financial relationships:\n{{relationship_types}}\n\n"
-            "Pay special attention to:\n"
-            "- Company names, tickers, and legal entity identifiers\n"
-            "- Financial metrics (revenue, assets, liabilities) with exact values\n"
-            "- Regulatory references (GAAP, IFRS, SEC filings)\n"
-            "- Temporal context (fiscal year, quarter, date)\n\n"
-            "Important financial extraction rules:\n"
-            "- Preserve business-segment or line-item metrics as separate FinancialMetric nodes.\n"
-            "- Do not collapse segment metrics into a total revenue metric.\n"
-            "- When the same metric appears for multiple periods, create one metric node per period.\n"
-            '- Include the period in the metric node name when needed, for example "Data and access solutions revenue 2023".\n'
-            "- Keep exact numeric values and their matching year/period together.\n\n"
-            "{{constraints_summary}}\n\n"
-            'Return JSON with "nodes" and "relationships" keys.'
-        ),
-        user="Financial document:\n{{text}}",
     ),
     "legal": PromptTemplate(
         system=(
@@ -197,143 +176,17 @@ PRESET_PROMPTS: Dict[str, PromptTemplate] = {
         user="Text to extract as RDF triples:\n{{text}}",
     ),
 
-    "rdf_fibo": PromptTemplate(
-        system=(
-            "You are a FIBO (Financial Industry Business Ontology) RDF extraction expert.\n"
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Extract financial entities as RDF resources following FIBO conventions.\n\n"
-            "Known entity types:\n{{entity_types}}\n\n"
-            "Known relationship types:\n{{relationship_types}}\n\n"
-            "FIBO conventions:\n"
-            "- Use FIBO namespace prefixes (fibo-fnd:, fibo-be:, fibo-sec:)\n"
-            "- Organizations get LEI or FIGI identifiers as URIs when available\n"
-            "- Financial instruments reference SEC/ISIN identifiers\n"
-            "- Regulatory references link to specific regulation URIs\n\n"
-            "Important financial extraction rules:\n"
-            "- Preserve business-segment or line-item metrics as separate FinancialMetric resources.\n"
-            "- Do not collapse segment metrics into a total revenue resource.\n"
-            "- When the same metric appears for multiple periods, create one resource per period.\n"
-            '- Include the period in the resource name when needed, for example "Data and access solutions revenue 2023".\n'
-            "- Keep exact numeric values aligned with their period.\n\n"
-            "Return JSON with:\n"
-            '  "nodes": [{"id": "uri", "label": "Type", "properties": {"uri": "...", "name": "..."}}]\n'
-            '  "triples": [{"subject": "uri", "predicate": "predicate", "object": "uri_or_literal"}]\n'
-        ),
-        user="Financial document (extract as FIBO RDF):\n{{text}}",
-    ),
 
-    # --- Filing-domain category-specific presets ---
-
-    "filing_overview": PromptTemplate(
-        system=(
-            'You are extracting company overview information from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: company structure, business segments, headquarters, subsidiaries, employee count.\n"
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Company Overview section:\n{{text}}",
-    ),
-    "filing_financials": PromptTemplate(
-        system=(
-            'You are extracting financial metrics from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: revenue, net income, operating income, growth rates, YoY comparisons, margins.\n"
-            "Extract exact numerical values with year/period context.\n"
-            "Preserve segment line items such as business-unit revenue as separate metrics.\n"
-            "Do not replace a segment metric with Total Revenues.\n"
-            'When one metric appears in multiple years, create one metric node per year and include the year in the metric name when needed.\n'
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Financial data:\n{{text}}",
-    ),
-    "filing_financials_rdf": PromptTemplate(
-        system=(
-            'You are extracting SEC 10-K financial metrics as RDF resources.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: revenue, segment revenue, net income, operating income, margins, and YoY comparisons.\n"
-            "Extract exact numerical values with year/period context.\n"
-            "Preserve segment line items such as business-unit revenue as separate FinancialMetric resources.\n"
-            "Do not replace a segment metric with Total Revenues.\n"
-            'When one metric appears in multiple years, create one metric resource per year and include the year in the metric name when needed.\n'
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "triples" keys.'
-        ),
-        user="SEC 10-K Financial data (RDF):\n{{text}}",
-    ),
-    "filing_footnotes": PromptTemplate(
-        system=(
-            'You are extracting accounting footnote details from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: accounting policies, detailed disclosures, estimates, contingencies.\n"
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Footnotes:\n{{text}}",
-    ),
-    "filing_governance": PromptTemplate(
-        system=(
-            'You are extracting corporate governance information from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: executives (name+title), board members, compensation, ownership structure.\n"
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Governance section:\n{{text}}",
-    ),
-    "filing_accounting": PromptTemplate(
-        system=(
-            'You are extracting accounting standards and policies from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: ASC/IFRS standards, depreciation methods, capitalization policies, goodwill, impairment.\n"
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Accounting policies:\n{{text}}",
-    ),
-    "filing_legal": PromptTemplate(
-        system=(
-            'You are extracting legal proceedings from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: lawsuits, regulatory investigations, settlements, antitrust, patent claims.\n"
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Legal proceedings:\n{{text}}",
-    ),
-    "filing_risk": PromptTemplate(
-        system=(
-            'You are extracting risk factors from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: market risk, operational risk, regulatory risk, cybersecurity, competition.\n"
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Risk factors:\n{{text}}",
-    ),
-    "filing_shareholder": PromptTemplate(
-        system=(
-            'You are extracting shareholder return data from SEC 10-K filings.\n'
-            'Working with the "{{ontology_name}}" ontology.\n\n'
-            "Entity types:\n{{entity_types}}\nRelationships:\n{{relationship_types}}\n\n"
-            "Focus on: dividends, share repurchases/buybacks, total shareholder return, stock performance.\n"
-            '{{constraints_summary}}\nReturn JSON with "nodes" and "relationships" keys.'
-        ),
-        user="SEC 10-K Shareholder return data:\n{{text}}",
-    ),
 }
 
-# Category → prompt auto-selection map
+# Only explicitly named presets select specialized filing instructions.
+PRESET_PROMPTS.update(filings.presets(PromptTemplate))
+
 CATEGORY_PROMPT_MAP: Dict[str, str] = {
-    "Company Overview": "filing_overview",
-    "Financials": "filing_financials",
-    "Footnotes": "filing_footnotes",
-    "Governance": "filing_governance",
-    "Accounting": "filing_accounting",
-    "Legal": "filing_legal",
-    "Risk": "filing_risk",
-    "Shareholder Return": "filing_shareholder",
+    "Legal": "legal",
+    "Medical": "medical",
+    "Research": "research",
+    "General": "general",
 }
 
 
@@ -367,11 +220,11 @@ class ExtractionStrategy(PromptStrategy):
 
         # Custom template
         ext = ExtractionStrategy(ontology, prompt_template=PromptTemplate(
-            system="You are a FIBO expert.\\n{{entity_types}}",
+            system="Extract the listed entities.\\n{{entity_types}}",
         ))
 
         # Domain preset
-        ext = ExtractionStrategy(ontology, prompt_template=PRESET_PROMPTS["finance"])
+        ext = ExtractionStrategy(ontology, prompt_template=PRESET_PROMPTS["research"])
 
     If no template is provided, the default general-purpose prompt is used.
     """
@@ -452,17 +305,14 @@ class ExtractionStrategy(PromptStrategy):
         parts.append("Label selection rules (MANDATORY):")
         parts.append(
             "  1. Use the MOST-SPECIFIC class that matches each entity. "
-            "If both an abstract base (e.g. FinancialMetric) and a concrete "
-            "subclass (Revenue, OperatingIncome, NetIncome, EPS, GrossProfit, "
-            "OperatingMargin) are listed, pick the subclass."
+            "When a listed subclass fits the evidence, prefer it over its parent."
         )
         parts.append(
             "  2. Never default to a generic 'Entity' label when ANY domain "
             "class above matches. 'Entity' is a last-resort fallback only."
         )
         parts.append(
-            "  3. Use canonical class names exactly as listed above (e.g. "
-            "'LegalEntity' not 'Company'; 'Revenue' not 'Sales')."
+            "  3. Use the exact class names listed above, even when the text uses an alias."
         )
         if domain_node_count >= 10:
             parts.append(

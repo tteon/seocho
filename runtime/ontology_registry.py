@@ -18,7 +18,7 @@ Manifest schema::
       {
         "graph_id": "kgnormal",
         "database": "kgnormal",
-        "ontology_path": "/path/to/finance.jsonld",
+        "ontology_path": "/path/to/operations.jsonld",
         "workspace_id": "default",      # optional, defaults to "default"
         "profile": "default"             # optional, defaults to "default"
       },

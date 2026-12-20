@@ -3,9 +3,7 @@ schema: baseline
 dataset:
   path: "${oc.env:BENCHMARK_DATASET_URL,}"
   categories:
-    - "Financials"
-    - "Company overview"
-    - "Legal"
+    - "general"
   sample_size: 10
 
 neo4j:

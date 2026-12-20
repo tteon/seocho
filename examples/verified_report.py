@@ -1,6 +1,6 @@
-"""Inspect the routes and usage of the offline shop from seocho demo."""
+"""Inspect the routes and usage of the offline warehouse from seocho demo."""
 
-from seocho.cli.demo import DATA, OUTPUT, READER, REPORT, shop
+from seocho.cli.demo import DATA, OUTPUT, READER, REPORT, warehouse
 from seocho.semantic_layer.interactive_sql import PendingSQL, Turn
 from seocho.semantic_layer.reviewed_turn import confirmation_ref, run_reviewed_turn
 from seocho.semantic_layer.sql_router import Confirmed
@@ -8,7 +8,7 @@ from seocho.semantic_layer.verified_sql import Change
 
 
 def main() -> None:
-    with shop() as (db, _, key, router):
+    with warehouse() as (db, _, key, router):
         original = router.run(READER, db, DATA, OUTPUT, plan=REPORT)
         revised = router.run(
             READER,
@@ -26,10 +26,10 @@ def main() -> None:
             DATA.catalog.version,
             router.policy(READER).version,
         )
-        issues = ("customer-role",)
+        issues = ("site-role",)
         slot = PendingSQL(turn, issues)
         view = router.preview(READER, db, DATA, OUTPUT, previous=key)
-        # Scripted host decision after showing the buyer role to the reader.
+        # Scripted host decision after showing the origin role to the reader.
         slot.confirm(
             turn,
             issues[0],

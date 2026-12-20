@@ -34,11 +34,11 @@ override individual fields in the YAML.
 ## Example
 
 ```yaml
-name: planning-multi-agent-finance
+name: planning-multi-agent-manufacturing
 pattern: planning_multi_agent
 ontology:
   required: true
-  profile: finance-core
+  profile: manufacturing-core
 reasoning_cycle:
   enabled: true
   anomaly_sources:
@@ -56,7 +56,6 @@ indexing:
   validation_on_fail: retry
 tools:
   - graph_query
-  - filing_search
 ```
 
 Load the spec and let SEOCHO build the client:
@@ -67,9 +66,9 @@ from seocho import Ontology, Seocho
 onto = Ontology.from_jsonld("schema.jsonld")
 
 client = Seocho.from_agent_design(
-    "examples/agent_designs/planning_multi_agent_finance.yaml",
+    "examples/agent_designs/planning_multi_agent_manufacturing.yaml",
     base_url="http://localhost:8001",
-    workspace_id="finance-prod",
+    workspace_id="manufacturing-prod",
 )
 ```
 
@@ -78,7 +77,7 @@ Or inspect the compiled config without building the client:
 ```python
 from seocho import load_agent_design_spec
 
-spec = load_agent_design_spec("examples/agent_designs/reflection_chain_finance.yaml")
+spec = load_agent_design_spec("examples/agent_designs/reflection_chain_manufacturing.yaml")
 config = spec.to_agent_config()
 print(config.execution_mode)
 print(spec.client_kwargs()["ontology_profile"])
@@ -92,7 +91,7 @@ during indexing (seocho-snt):
 ```yaml
 ontology:
   required: true
-  profile: finance-core
+  profile: manufacturing-core
   enforcement: strict   # strict | guided | open (default: guided)
 ```
 
@@ -129,6 +128,6 @@ You can still override it per call by passing an explicit `reasoning_cycle=...`.
 
 ## Included Examples
 
-- [planning_multi_agent_finance.yaml](../examples/agent_designs/planning_multi_agent_finance.yaml)
-- [reflection_chain_finance.yaml](../examples/agent_designs/reflection_chain_finance.yaml)
-- [memory_tool_use_finance.yaml](../examples/agent_designs/memory_tool_use_finance.yaml)
+- [planning_multi_agent_manufacturing.yaml](../examples/agent_designs/planning_multi_agent_manufacturing.yaml)
+- [reflection_chain_manufacturing.yaml](../examples/agent_designs/reflection_chain_manufacturing.yaml)
+- [memory_tool_use_manufacturing.yaml](../examples/agent_designs/memory_tool_use_manufacturing.yaml)

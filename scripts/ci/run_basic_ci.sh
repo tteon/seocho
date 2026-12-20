@@ -62,6 +62,8 @@ uv run pytest \
   tests/seocho/test_ontology_context.py \
   tests/seocho/test_session_agent.py \
   tests/seocho/test_stream_async_in_thread.py \
+  tests/seocho/test_domain_composition.py \
+  tests/seocho/test_domain_boundaries.py tests/seocho/test_domain_observation.py extraction/tests/test_config_validation.py \
   tests/seocho/test_extraction_category_per_call.py \
   tests/seocho/test_financial_delta_direction.py \
   tests/seocho/test_neo4j_store_close.py \

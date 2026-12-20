@@ -28,17 +28,17 @@ def _expected(strategy: ExtractionStrategy, category: str, text: str):
 
 def test_render_uses_per_call_category() -> None:
     strategy = _strategy()
-    fin = strategy.render("text", category="Financials")
+    research = strategy.render("text", category="Research")
     legal = strategy.render("text", category="Legal")
 
-    assert fin == _expected(strategy, "Financials", "text")
+    assert research == _expected(strategy, "Research", "text")
     assert legal == _expected(strategy, "Legal", "text")
-    assert fin != legal
+    assert research != legal
 
 
 def test_render_does_not_mutate_instance_category() -> None:
     strategy = _strategy()
-    strategy.render("text", category="Financials")
+    strategy.render("text", category="Research")
     assert strategy.category == "general"  # untouched
     # falls back to the constructor default when no per-call category is given
     # (compare the system prompt — the part category drives)
@@ -47,7 +47,7 @@ def test_render_does_not_mutate_instance_category() -> None:
 
 def test_concurrent_renders_do_not_cross_talk() -> None:
     strategy = _strategy()
-    categories = ["Financials", "Legal", "Risk", "Governance"]
+    categories = ["Research", "Legal", "Medical", "General"]
     expected = {c: _expected(strategy, c, "text") for c in categories}
     errors: list[str] = []
 

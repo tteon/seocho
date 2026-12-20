@@ -121,7 +121,7 @@ class DatabaseManager:
                 uri=provision_uri,
                 user=provision_user,
                 password=provision_password,
-                ontology_id=getattr(ontology, "name", None) or resolved_graph_id,
+                ontology_id=getattr(ontology, "name", None),
                 vocabulary_profile=vocabulary_profile,
                 description=description or f"Graph target for database '{db_name}'.",
             )

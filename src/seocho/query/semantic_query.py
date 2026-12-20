@@ -43,7 +43,7 @@ def clarification_message(hint: Any) -> str:
     """
     missing = set(getattr(hint, "missing_slots", ()) or ())
     periods = getattr(hint, "available_periods", ()) or ()
-    if getattr(hint, "ontology_id", "finance") != "finance":
+    if getattr(hint, "ontology_id", "") != "finance":
         if "period" in missing or periods:
             choices = ", ".join(sorted(periods))
             return "Which period?" + (f" Available periods include {choices}." if choices else "")

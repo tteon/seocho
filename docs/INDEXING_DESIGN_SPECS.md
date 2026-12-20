@@ -25,12 +25,12 @@ does not declare a binding such as `profile`, `ontology_id`, `package_id`, or
 ## Core Shape
 
 ```yaml
-name: hybrid-finance-inquiry
+name: hybrid-manufacturing-inquiry
 graph_model: hybrid
 storage_target: neo4j
 ontology:
   required: true
-  profile: finance-core
+  profile: manufacturing-core
 ingestion:
   extraction_strategy: domain
   linking_strategy: llm
@@ -111,10 +111,10 @@ from seocho import Ontology, Seocho
 onto = Ontology.from_jsonld("schema.jsonld")
 
 client = Seocho.from_indexing_design(
-    "examples/indexing_designs/lpg_finance_provenance.yaml",
+    "examples/indexing_designs/lpg_manufacturing_provenance.yaml",
     ontology=onto,
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-prod",
+    workspace_id="manufacturing-prod",
 )
 ```
 
@@ -122,11 +122,11 @@ For `storage_target: neo4j` or `dozerdb`, pass a Bolt graph target:
 
 ```python
 client = Seocho.from_indexing_design(
-    "examples/indexing_designs/rdf_deductive_finance.yaml",
+    "examples/indexing_designs/rdf_deductive_manufacturing.yaml",
     ontology=onto,
     llm="openai/gpt-4o-mini",
     graph="bolt://localhost:7687",
-    workspace_id="finance-prod",
+    workspace_id="manufacturing-prod",
 )
 ```
 
@@ -161,6 +161,6 @@ debate = client.debate(
 
 ## Included Examples
 
-- [lpg_finance_provenance.yaml](../examples/indexing_designs/lpg_finance_provenance.yaml)
-- [rdf_deductive_finance.yaml](../examples/indexing_designs/rdf_deductive_finance.yaml)
-- [hybrid_inquiry_finance.yaml](../examples/indexing_designs/hybrid_inquiry_finance.yaml)
+- [lpg_manufacturing_provenance.yaml](../examples/indexing_designs/lpg_manufacturing_provenance.yaml)
+- [rdf_deductive_manufacturing.yaml](../examples/indexing_designs/rdf_deductive_manufacturing.yaml)
+- [hybrid_inquiry_manufacturing.yaml](../examples/indexing_designs/hybrid_inquiry_manufacturing.yaml)

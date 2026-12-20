@@ -319,8 +319,10 @@ def test_semantic_agent_flow_recommends_reasoning_mode_before_advanced_on_single
     assert result["strategy_decision"]["next_mode_hint"] == "reasoning_mode"
 
 
-def test_semantic_agent_flow_emits_deterministic_profile_metadata():
-    flow = SemanticAgentFlow(FakeConnector())
+def test_semantic_agent_flow_emits_deterministic_profile_metadata() -> None:
+    flow = SemanticAgentFlow(
+        FakeConnector(), graph_targets=[{"database": "kgnormal", "ontology_id": "baseline"}]
+    )
 
     result = flow.run("Who manages Seoul retail?", ["kgnormal"])
 

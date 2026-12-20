@@ -16,8 +16,6 @@ system: |
   - Person
   - Location
   - Concept
-  - FinancialMetric (if category is financials)
-  - LegalStatute (if category is legal)
   {% endif %}
 
   {% if shacl_constraints is defined and shacl_constraints %}

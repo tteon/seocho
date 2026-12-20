@@ -126,11 +126,8 @@ def schema_for_prompt(ontology: Any, policy: Any) -> Dict[str, tuple]:
         schema[f"({rel.source})-[:{rtype}]->({rel.target})"] = tuple(
             sorted(getattr(rel, "properties", {}) or {})
         )
-        # Endpoint *types* orient (Account)-[:USES_CHANNEL]->(Channel) unambiguously and
-        # say nothing when both ends share a label. For TRANSFER: Account -> Account the
-        # arrow carries the entire distinction between "sent to" and "received from", and a
-        # schema block listing only labels leaves the model to guess — measured as 2-hop
-        # counts inflated 21x on a small anchor because the traversal ran undirected.
+        # For a dependency between two services, labels alone cannot distinguish
+        # the caller from the provider. Preserve the direction in the prompt.
         # The ontology names the roles; the prompt has to actually carry them.
         source_role = getattr(rel, "source_role", "") or ""
         target_role = getattr(rel, "target_role", "") or ""
@@ -223,29 +220,22 @@ class HybridQueryPlanner(DeterministicQueryPlanner):
                 "workspace_id": self.workspace_id,
                 "limit": policy.max_result_rows,
             }
-            # Offer the anchor as a parameter, and require the generated query to use it.
-            # Without this the model has nothing to bind the anchor to, so it inlines a
-            # literal — and one generation dropped the anchor altogether, matching every
-            # Account and expanding two hops from each (38,867,373 db hits for a question
-            # about one account). The validator already turns a required parameter into a
-            # `missing_parameter` violation that feeds the repair loop, so this reuses that
-            # path rather than adding a new check.
-            #
-            # Only an unambiguous single candidate is passed. Two numbers in a question means
-            # the anchor is genuinely uncertain, and forcing the wrong one is worse than
-            # leaving generation free.
+            # Require generation to bind an unambiguous identity. Otherwise it can
+            # silently expand from every node sharing the label. A second match,
+            # including a shared alias across labels, leaves the anchor unresolved.
             required = policy.required_parameters
             anchor_hint: Optional[tuple] = None
             try:
                 from .cypher_builder import CypherBuilder
 
-                anchor_label = next(
-                    (lbl for lbl in ("Account", *self.ontology.nodes)
-                     if lbl in self.ontology.nodes), "")
-                candidates = CypherBuilder(self.ontology).identity_candidates(
-                    question, anchor_label)
-                if len(set(candidates)) == 1:
-                    anchor_key, anchor_value = candidates[0]
+                builder = CypherBuilder(self.ontology)
+                candidates = {
+                    (label, key, value)
+                    for label in self.ontology.nodes
+                    for key, value in builder.identity_candidates(question, label)
+                }
+                if len(candidates) == 1:
+                    anchor_label, anchor_key, anchor_value = candidates.pop()
                     params["anchor_value"] = anchor_value
                     required = required + ("anchor_value",)
                     anchor_hint = (anchor_label, anchor_key)
@@ -259,7 +249,7 @@ class HybridQueryPlanner(DeterministicQueryPlanner):
                 # property names alone. Without it the parameter was bound to whichever
                 # identifier looked plausible.
                 schema["__anchor__"] = (
-                    f"$anchor_value is the {lbl}.{key} of the account the question is about; "
+                    f"$anchor_value is the {lbl}.{key} of the entity the question is about; "
                     f"match it as {{{key}: $anchor_value}} and do not compare it against any "
                     f"other property",
                 )

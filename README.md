@@ -64,6 +64,21 @@ The requester works in East, but the ticket is assigned to West.
 For a service, [register your own graph](QUICKSTART.md#choose-the-server-graphs).
 For a calculation, [run a reviewed SQL report](#reuse-a-reviewed-sql-report).
 
+## Add the vocabulary your question needs
+
+Which sensor measured the temperature on a machine, and in what unit?
+Start with the manufacturing profile, then add observations and units.
+
+```bash
+uv run seocho ontology modules manufacturing
+uv run seocho ontology compose manufacturing --include sosa --include qudt --output plant.yaml
+uv run seocho ontology check --schema plant.yaml
+```
+
+The [offline example](examples/domain_ontologies.py) checks the same reading
+with each selection. [Choose modules or extend your own schema](docs/ONTOLOGY_MODULES.md)
+for a library, a care facility, an organization or another domain.
+
 ## Choose your next step
 
 | I want to… | Start here | What I need |
@@ -83,7 +98,7 @@ relationship. Both integrations are opt-in.
 
 ## Reuse a reviewed SQL report
 
-Grouping by buyer region and grouping by seller region can yield the same
+Grouping by origin region and grouping by destination region can yield the same
 total. A new agent needs to know which definition the reviewer approved.
 
 ```bash
@@ -92,9 +107,9 @@ uv run --locked --python 3.12 seocho demo
 
 ```text
 Offline demo | SQLite sample data | three scripted agent roles
-Analyst and reviewer agreed on buyer region for small accounts.
-2024  east  200 USD  sql
-2025  east  30 USD  memory_sql_revised
+Analyst and reviewer agreed on origin region for small sites.
+2024  east  200 items  sql
+2025  east  30 items  memory_sql_revised
 Follow-up by assistant | 2 receipt checks, 0 model calls
 Approval withdrawn | answer withheld
 ```

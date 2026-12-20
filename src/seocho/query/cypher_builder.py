@@ -1377,29 +1377,17 @@ class CypherBuilder:
     def identity_candidates(self, question: str, label: str) -> List[Tuple[str, Any]]:
         """Tokens in the question that fit a declared identity key's type.
 
-        Deterministic and free: the ontology already says which properties identify a node
-        and what type they are, so a question naming "account 14079" yields 14079 without an
-        extra model call.
-
-        This exists because validated generation was given only ``workspace_id`` and
-        ``limit`` as parameters. With no parameter for the anchor the model had to inline it
-        as a literal — contradicting its own instruction never to insert literal IDs — and
-        nothing downstream checked that an anchor was bound at all. One generated query
-        dropped it entirely, matching every Account and expanding two hops from each:
-        38,867,373 db hits for a question about a single account.
+        A question naming "shelf 12" supplies a parameter for its numeric
+        identity key. A composite identity needs more evidence.
         """
         node = self.ontology.nodes.get(label) if getattr(self, "ontology", None) else None
-        if node is None:
+        keys = getattr(node, "effective_identity_keys", [])
+        if len(keys) != 1:
             return []
-        # Which key the value belongs to has to travel with it. Passing the bare number left
-        # the model to guess the property, and it chose `id` — a string like "Account:44957" —
-        # so an integer compared against it matched nothing: one index seek, zero rows, and an
-        # answer of 0 that looks like a real finding.
-        numeric_key = next(
-            (k for k in (getattr(node, "effective_identity_keys", []) or [])
-             if str(getattr(getattr(node.properties.get(k), "type", None), "value", "")).upper()
-             in {"INTEGER", "FLOAT"}), None)
-        if numeric_key is None:
+        numeric_key = keys[0]
+        prop = node.properties.get(numeric_key)
+        kind = getattr(prop, "property_type", getattr(prop, "type", None))
+        if getattr(kind, "value", "") not in {"INTEGER", "FLOAT"}:
             return []
         # A digit run alone is not an identifier. "below 10000000" is a reporting threshold
         # and "within 7 days" is a window; binding either as the anchor is worse than binding
@@ -1410,9 +1398,9 @@ class CypherBuilder:
         words = "|".join(re.escape(w) for w in vocabulary if w)
         if not words:
             return []
-        # Allows "account 14079", "Account #14079", "account number 14079" — the wording a
+        # Allows "shelf 12", "Shelf #12", "shelf number 12" — the wording a
         # question actually uses — while "below 10000000" has no such introducer.
-        pattern = rf"(?:{words})\s*(?:number|no\.?|#|id)?\s*[:#]?\s*(\d+)"
+        pattern = rf"(?<!\w)(?:{words})\s*(?:number|no\.?|#|id)?\s*[:#]?\s*(\d+)(?!\w|[.,]\d)"
         return [(numeric_key, int(v))
                 for v in re.findall(pattern, question or "", flags=re.IGNORECASE)]
 

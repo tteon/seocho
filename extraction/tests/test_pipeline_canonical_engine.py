@@ -78,6 +78,7 @@ class _FakeSchemaManager:
         self.applied = []
 
     def update_schema_from_records(self, records, yaml_path):  # noqa: ANN001
+        self.seed = Ontology.from_yaml(yaml_path)
         self.updated.append((records, yaml_path))
 
     def apply_schema(self, database, yaml_path):  # noqa: ANN001
@@ -145,6 +146,9 @@ def test_extraction_pipeline_uses_canonical_engine(monkeypatch, tmp_path):
 
     assert "Ontology=company_memory" in fake_llm.calls[0]["system"]
     loaded_graph, source_id, database = pipeline.graph_loader.loaded[0]
+    assert pipeline._schema_manager.seed.name == "company_memory"
+    assert list(pipeline._schema_manager.seed.nodes) == ["Company"]
+    assert pipeline._schema_manager.applied[0][1] != str(ontology_path)
     assert source_id == "doc-1"
     assert database == "kgnormal"
     assert loaded_graph["nodes"][0]["label"] == "Company"

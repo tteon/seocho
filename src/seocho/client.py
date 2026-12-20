@@ -2940,7 +2940,7 @@ class Seocho:
 
         Naming convention: {domain}{graphmodel}
         - agent가 이름만 보고 도메인과 그래프 모델을 알 수 있음
-        - 예: financelpg, legallpg, newsrdf, fibordf
+        - 예: librarylpg, legalwork, newsrdf, catalogrdf
 
         Falls back to 'neo4j' if no ontology is provided.
         """

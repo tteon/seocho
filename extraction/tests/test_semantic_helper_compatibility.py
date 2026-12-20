@@ -30,7 +30,7 @@ def test_legacy_hint_and_profile_contracts(tmp_path: Path) -> None:
     assert store.infer_label_hints("Which firm?") == {"company"}
     assert legacy_select is select_semantic_profile_package
     package = legacy_select(
-        intent_id="responsibility_lookup", constraint_slice={"database": "kgfibo"}
+        intent_id="responsibility_lookup", constraint_slice={"ontology_id": "fibo"}
     )
     assert package is not None and package.relation_priority[0] == "OWNS"
 

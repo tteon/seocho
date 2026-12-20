@@ -184,7 +184,7 @@ curl -sS -X POST http://localhost:8001/platform/ingest/raw \
     "target_database": "kgruntime",
     "records": [
       {"id": "r1", "content": "ACME acquired Beta in 2024."},
-      {"id": "r2", "content": "Beta provides risk analytics to ACME."}
+      {"id": "r2", "content": "Beta provides support to ACME."}
     ]
   }' | jq .
 ```
@@ -214,7 +214,7 @@ client = Seocho(base_url="http://localhost:8001", workspace_id="default")
 client.raw_ingest(
     [
         {"id": "r1", "content": "ACME acquired Beta in 2024."},
-        {"id": "r2", "content": "Beta provides risk analytics to ACME."},
+        {"id": "r2", "content": "Beta provides support to ACME."},
     ],
     target_database="kgruntime",
 )
@@ -261,11 +261,12 @@ This is the correct surface for provider-native reasoning/tool-use experiments.
 
 The default server registry exposes `kgnormal`. Set
 `SEOCHO_GRAPH_REGISTRY_FILE` before starting the service to load your
-own registry. Older deployments that need both `kgnormal` and `kgfibo`
-can opt into the bundled profile from the checkout root.
+own registry. Start with the bundled schema and give each graph an
+explicit ontology ID. The database name identifies the storage target.
 
 ```bash
-export SEOCHO_GRAPH_REGISTRY_FILE="$PWD/extraction/conf/graphs/finance.yaml"
+cp -n extraction/conf/graphs/default.yaml site-graphs.yaml
+export SEOCHO_GRAPH_REGISTRY_FILE="$PWD/site-graphs.yaml"
 ```
 
 ### Compare two registered graphs

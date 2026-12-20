@@ -6,16 +6,17 @@ Uses centralized config from config.py.
 """
 
 import os
+from collections.abc import Iterable
 import logging
 
 from neo4j import GraphDatabase
 
-from .config import NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD, _VALID_DB_NAME_RE, db_registry
+from .config import NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD, _VALID_DB_NAME_RE, GraphTarget, db_registry, graph_registry
 
 logger = logging.getLogger(__name__)
 
 
-def create_databases(db_names):
+def create_databases(db_names: Iterable[str]) -> None:
     """Create databases in Neo4j if they don't exist.
 
     Requires connection to the 'system' database.
@@ -54,23 +55,25 @@ def create_databases(db_names):
         logger.error("Connection to system database failed: %s", e)
 
 
+def provisioning_schemas(targets: Iterable[GraphTarget]) -> dict[str, str]:
+    """Provision only graph targets served by this local connection."""
+    schemas = {
+        target.database: "conf/schemas/baseline.yaml"
+        for target in targets
+        if target.uri == NEO4J_URI and _VALID_DB_NAME_RE.fullmatch(target.database)
+    }
+    schemas["agenttraces"] = "conf/schemas/tracing.yaml"
+    return schemas
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
+    schema_map = provisioning_schemas(graph_registry.list_graphs())
+    create_databases(list(schema_map))
 
-    target_dbs = ["kgnormal", "kgfibo", "agenttraces"]
-    create_databases(target_dbs)
-
-    # --- Schema Application ---
     from .schema_manager import SchemaManager
 
     sm = SchemaManager(NEO4J_URI, NEO4J_USER, NEO4J_PASSWORD)
-
-    schema_map = {
-        "agenttraces": "conf/schemas/tracing.yaml",
-        "kgnormal": "conf/schemas/baseline.yaml",
-        "kgfibo": "conf/schemas/baseline.yaml",
-    }
-
     base_dir = os.path.dirname(os.path.abspath(__file__))
 
     for db, schema_file in schema_map.items():

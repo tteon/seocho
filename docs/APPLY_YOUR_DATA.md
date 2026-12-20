@@ -58,7 +58,7 @@ from seocho import Seocho
 client = Seocho(base_url="http://localhost:8001", workspace_id="default")
 
 memory = client.add(
-    "Alex manages the Seoul retail account.",
+    "Alex manages the Seoul service desk.",
     metadata={"source": "crm_note"},
 )
 
@@ -245,7 +245,7 @@ print(client.ask("What do you know about Alex?"))
 
 ```python
 semantic = client.semantic(
-    "Who manages the Seoul retail account?",
+    "Who manages the Seoul service desk?",
     graph_ids=["kgnormal"],
 )
 
@@ -286,7 +286,7 @@ print(advanced.response)
 
 ```python
 result = (
-    client.plan("Who manages the Seoul retail account?")
+    client.plan("Who manages the Seoul service desk?")
     .on_graph("kgnormal")
     .with_repair_budget(2)
     .run()
@@ -337,7 +337,7 @@ ontology = Ontology.from_jsonld("schema.jsonld")
 client = Seocho(ontology=ontology)
 
 artifacts = client.approved_artifacts_from_ontology()
-draft = client.artifact_draft_from_ontology(name="finance_core_v1")
+draft = client.artifact_draft_from_ontology(name="manufacturing_core_v1")
 ```
 
 The practical order is:

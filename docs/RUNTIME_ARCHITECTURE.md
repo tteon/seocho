@@ -190,5 +190,34 @@ for throughput, latency, scalability, or production readiness.
 `get_graphs_impl` and `get_schema_impl`; `agent_server.py` registers their existing
 tool entrypoints. Graph descriptors are JSON. Schema requests validate the DB
 registry and query the connector instead of reading cached `outputs/schema*.yaml`
-files. Unknown databases return an error before a connector is opened. Query
-workspace scope, authorization and tool-budget checks remain unchanged (ADR-0234).
+files. Unknown databases return an error before a connector is opened. See ADR-0234 for tool ownership.
+
+### Routing when database names repeat
+
+If the `west` and `east` graphs both use a database named `neo4j`, request
+`graph_ids=["west"]` for a west-only answer. The query and schema tools
+accept `graph_id`. A database-only call must identify a unique target
+within the request. Ambiguity, a conflicting database and an out-of-scope
+graph fail before tool execution. A semantic response keyed by database
+requires one graph per name. Debate can give each graph its own reader.
+The host must authorize the requested graphs and workspace before dispatch.
+
+Set `SEOCHO_ENFORCE_WORKSPACE_FILTER=1` to check runtime graph tool reads.
+For example, the host binds the workspace once in this query.
+
+```cypher
+MATCH (l:Library {_workspace_id:$workspace_id})-[r:PRINTED {_workspace_id:$workspace_id}]->(e:Edition {_workspace_id:$workspace_id})
+RETURN sum(r.pages) AS pages
+```
+
+Every node and relationship in a flat fixed-length MATCH or OPTIONAL MATCH
+needs the inline property or a direct WHERE conjunct. The runtime refuses
+unsupported shapes, including procedures, variable paths and rebinding.
+With enforcement on, the agent and debate use graph tools and skip the
+full-text semantic shortcut. The semantic-only endpoint returns HTTP 400.
+Debate bypasses the query memo so the proxy can check each read.
+
+These lexical checks and Bolt READ routing provide guardrails. Use a
+read-only identity, database isolation and a trusted host for access
+control. The raw connector and schema discovery are privileged interfaces.
+Enabling this flag alone cannot isolate arbitrary model-written Cypher.

@@ -6,7 +6,9 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
 
-def build_ontology_context_summary_query(*, include_runtime_fields: bool = False) -> str:
+def build_ontology_context_summary_query(
+    *, include_runtime_fields: bool = False, strict_workspace: bool = False
+) -> str:
     """Return a document-scoped metadata query for ontology context checks.
 
     `Document` nodes are the stable per-record provenance carrier across local
@@ -32,9 +34,14 @@ def build_ontology_context_summary_query(*, include_runtime_fields: bool = False
         projections.append(
             "sum(CASE WHEN coalesce(n._ontology_context_hash, '') = '' AND coalesce(n._ontology_id, '') = '' THEN 1 ELSE 0 END) AS missing_context_hash_nodes"
         )
+    workspace = (
+        "n._workspace_id"
+        if strict_workspace
+        else "coalesce(n._workspace_id, n.workspace_id, $workspace_id)"
+    )
     return (
         "OPTIONAL MATCH (n:Document)\n"
-        "WHERE coalesce(n._workspace_id, n.workspace_id, $workspace_id) = $workspace_id\n"
+        f"WHERE {workspace} = $workspace_id\n"
         f"RETURN {', '.join(projections)}"
     )
 

@@ -74,6 +74,8 @@ uv run pytest \
   extraction/tests/test_vector_store_shim.py \
   extraction/tests/test_pipeline_canonical_engine.py \
   extraction/tests/test_api_endpoints.py \
+  extraction/tests/test_graph_connector.py \
+  extraction/tests/test_graph_connector_workspace.py \
   extraction/tests/test_sdk_client.py \
   tests/seocho/test_client_boundaries.py \
   tests/seocho/test_runtime_bundle.py \
@@ -194,6 +196,9 @@ uv run pytest \
   tests/seocho/test_env_contract.py \
   rust/crates/seocho-llm-conformance/python/test_exchange_v1.py \
   -q
+
+# These suites install an agents stub at import time. Keep it out of the API suite.
+uv run pytest -q extraction/tests/test_agent_factory.py extraction/tests/test_debate.py
 
 git diff --check
 scripts/ci/check-runtime-shell-contract.sh

@@ -178,6 +178,7 @@ class DebateOrchestrator:
             tags=[f"graph:{graph_id}", "debate-agent"],
         )
         semantic_result = await self._run_semantic_graph_flow(
+            graph_id=graph_id,
             db_name=db_name,
             query=query,
             context=context,
@@ -296,11 +297,13 @@ class DebateOrchestrator:
     async def _run_semantic_graph_flow(
         self,
         *,
+        graph_id: str,
         db_name: str,
         query: str,
         context: Any,
     ) -> Optional[Dict[str, Any]]:
-        semantic_flow = getattr(context, "semantic_agent_flow", None)
+        flows = getattr(context, "semantic_flows_by_graph", None)
+        semantic_flow = flows[graph_id] if flows else getattr(context, "semantic_agent_flow", None)
         if semantic_flow is None:
             return None
 
@@ -377,6 +380,7 @@ class DebateOrchestrator:
             return None
 
         result = await self._run_semantic_graph_flow(
+            graph_id=graph_id,
             db_name=db_name,
             query=query,
             context=context,

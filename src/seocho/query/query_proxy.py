@@ -137,6 +137,7 @@ class QueryRequest:
     database: str = "neo4j"
     ontology_profile: str = "default"
     params: Optional[Mapping[str, Any]] = None
+    graph_id: Optional[str] = None
 
 
 class QueryExecutionError(RuntimeError):
@@ -242,6 +243,11 @@ class QueryProxy:
             ),
         )
 
+    @property
+    def enforces_workspace_filter(self) -> bool:
+        """Whether each graph read must bind and check the trusted workspace."""
+        return self._enforce_workspace_filter
+
     def query(self, request: QueryRequest) -> list[Dict[str, Any]]:
         metric_started = time.perf_counter()
         metrics = get_metrics()
@@ -269,6 +275,9 @@ class QueryProxy:
             "seocho.query.workspace_filter_enforced": self._enforce_workspace_filter,
             "seocho.query.max_inflight": self._admission.max_inflight,
         }
+        graph_scope = {"graph_id": request.graph_id} if request.graph_id is not None else {}
+        if graph_scope:
+            metadata["seocho.graph_id"] = request.graph_id
         admitted = self._admission.acquire()
         if not admitted:
             metrics.add(
@@ -280,6 +289,7 @@ class QueryProxy:
                     kind="query.rejected",
                     workspace_id=request.workspace_id,
                     payload={
+                        **graph_scope,
                         "database": request.database,
                         "ontology_profile": request.ontology_profile,
                         "reason": "capacity",
@@ -298,24 +308,17 @@ class QueryProxy:
                 metadata=metadata,
                 tags=["query", "graph"],
             ) as span:
+                # Keep the legacy store call shape when no scope was requested.
+                # Never retry an unsupported scoped call without its graph ID.
+                options: Dict[str, Any] = dict(graph_scope)
                 if self._enforce_workspace_filter:
-                # Tenant-isolation enforced: thread workspace_id (auto-merged
-                # into params by the store) and refuse Cypher that doesn't scope
-                # to $workspace_id. Only passed when enabled so the default path
-                # keeps the exact call shape backends/test-doubles already accept.
-                    raw_records = self._graph_store.query(
-                        request.cypher,
-                        params=params,
-                        database=request.database,
-                        workspace_id=request.workspace_id,
-                        enforce_workspace_filter=True,
-                    )
-                else:
-                    raw_records = self._graph_store.query(
-                        request.cypher,
-                        params=params,
-                        database=request.database,
-                    )
+                    options.update(workspace_id=request.workspace_id, enforce_workspace_filter=True)
+                raw_records = self._graph_store.query(
+                    request.cypher,
+                    params=params,
+                    database=request.database,
+                    **options,
+                )
                 records = coerce_query_records(
                     raw_records,
                     database=request.database,
@@ -334,6 +337,7 @@ class QueryProxy:
                     kind="query.failed",
                     workspace_id=request.workspace_id,
                     payload={
+                        **graph_scope,
                         "database": request.database,
                         "ontology_profile": request.ontology_profile,
                         "cypher": request.cypher,
@@ -371,6 +375,7 @@ class QueryProxy:
                 kind="query.succeeded",
                 workspace_id=request.workspace_id,
                 payload={
+                    **graph_scope,
                     "database": request.database,
                     "ontology_profile": request.ontology_profile,
                     "cypher": request.cypher,

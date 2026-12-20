@@ -9,6 +9,8 @@ import os
 import sys
 import types
 
+import pytest
+
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 fake_agents = types.SimpleNamespace(
@@ -110,6 +112,29 @@ def test_create_agents_for_all_graphs_marks_cached_as_checked(monkeypatch):
     assert second_statuses == [{"graph": "kgnormal", "database": "kgnormal", "status": "ready", "reason": "checked"}]
 
 
+def test_cached_agent_is_rebound_after_endpoint_or_workspace_change(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from ..config import DatabaseRegistry, GraphRegistry
+
+    graphs = GraphRegistry(DatabaseRegistry())
+    monkeypatch.setattr(agent_factory, "graph_registry", graphs)
+    monkeypatch.setattr(agent_factory, "Agent", _DummyAgent)
+    monkeypatch.setattr(agent_factory, "function_tool", lambda fn: fn)
+    factory = agent_factory.AgentFactory(_DummyConnector())
+    manager = types.SimpleNamespace(get_graph_schema_info=lambda graph_id: graph_id)
+    graphs.register("west", database="books", uri="bolt://old")
+    factory.create_agents_for_graphs(["west"], manager)
+    previous = factory.get_agent("west")
+    graphs.register("west", database="books", uri="bolt://new")
+    factory.create_agents_for_graphs(["west"], manager)
+    current = factory.get_agent("west")
+    assert previous is not current
+    assert current.graph_profile["uri"] == "bolt://new"
+    factory.create_agents_for_graphs(["west"], manager, workspace_id="another")
+    assert factory.get_agent("west") is not current
+
+
 def test_create_graph_agent_binds_query_to_graph(monkeypatch):
     monkeypatch.setattr(agent_factory, "Agent", _DummyAgent)
     monkeypatch.setattr(agent_factory, "function_tool", lambda fn: fn)
@@ -158,7 +183,10 @@ class _SkewProbeConnector(_DummyConnector):
         super().__init__()
         self._indexed_hashes = list(indexed_hashes)
 
-    def query(self, cypher: str, *, params=None, database: str = "neo4j"):
+    def query(
+        self, cypher: str, *, params: dict | None = None, database: str = "neo4j",
+        graph_id: str | None = None,
+    ) -> list[dict]:
         return [
             {
                 "raw_context_hashes": list(self._indexed_hashes),
@@ -330,3 +358,46 @@ def test_create_agents_for_graphs_surfaces_skew_in_status(monkeypatch):
     assert "ontology_context_mismatch" in entry
     assert entry["ontology_context_mismatch"]["active_context_hash"] == "hashNew"
     assert entry["ontology_context_mismatch"]["indexed_context_hashes"] == ["hashOld"]
+
+
+def test_enforced_specialist_verifies_scope_before_cached_or_live_reads(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import Mock
+
+    from seocho.store.graph import WorkspaceFilterMissingError
+
+    from ..graph_connector import MultiGraphConnector
+
+    monkeypatch.setattr(agent_factory, "Agent", _DummyAgent)
+    monkeypatch.setattr(agent_factory, "function_tool", lambda fn: fn)
+    monkeypatch.setenv("SEOCHO_ENFORCE_WORKSPACE_FILTER", "1")
+    connector = MultiGraphConnector()
+    dispatch = Mock(return_value="[]")
+    monkeypatch.setattr(connector, "run_cypher", dispatch)
+    agent = agent_factory.AgentFactory(connector).create_graph_agent(
+        agent_factory.GraphTarget(graph_id="east", database="books"),
+        "Book(title)", workspace_id="library",
+    )
+    tool = next(t for t in agent.tools if t.__name__ == "query_graph")
+    memory = Mock()
+    memory.get_cached_query.return_value = "previous result"
+    request = types.SimpleNamespace(shared_memory=memory, allowed_graph_ids=["east"])
+    wrapper = types.SimpleNamespace(context=request)
+    scoped = "MATCH (n) WHERE n._workspace_id = $workspace_id RETURN n.title"
+    assert "Workspace" in tool(wrapper, scoped)
+    request.workspace_id = "other"
+    assert "Workspace" in tool(wrapper, scoped)
+    request.workspace_id = "library"
+    request.allowed_graph_ids = ["west"]
+    assert "outside" in tool(wrapper, scoped)
+    request.allowed_graph_ids = ["east"]
+    with pytest.raises(WorkspaceFilterMissingError):
+        tool(wrapper, "MATCH (n) RETURN n.title")
+    dispatch.assert_not_called()
+    assert tool(wrapper, scoped) == "[]"
+    dispatch.assert_called_once_with(
+        query=scoped, database="books", params={"workspace_id": "library"},
+        graph_id="east", read_only=True,
+    )
+    memory.get_cached_query.assert_not_called()

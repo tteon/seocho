@@ -8,7 +8,7 @@ from datetime import datetime, timezone
 from typing import Any, List, Optional
 
 from extraction.agent_factory import AgentFactory as DebateAgentFactory
-from extraction.config import db_registry, graph_registry
+from extraction.config import GraphTarget, db_registry, graph_registry
 from extraction.database_manager import DatabaseManager
 from extraction.fulltext_index import FulltextIndexManager
 from extraction.graph_connector import MultiGraphConnector
@@ -25,7 +25,7 @@ from seocho.query.agent_factory import (
     AgentConfig as SemanticFlowAgentConfig,
     AgentFactory as SemanticFlowAgentFactory,
 )
-from seocho.query.query_proxy import QueryProxy
+from seocho.query.query_proxy import QueryProxy, QueryRequest
 
 logger = logging.getLogger(__name__)
 
@@ -43,6 +43,8 @@ class ServerContext:
     tool_invocations: int = 0
     semantic_agent_flow: Optional[Any] = None
     reasoning_cycle: dict[str, Any] = field(default_factory=dict)
+    allowed_graph_ids: Optional[List[str]] = None
+    semantic_flows_by_graph: dict[str, Any] = field(default_factory=dict)
 
     def log_activity(self, agent_name: str) -> None:
         if not self.trace_path or self.trace_path[-1] != agent_name:
@@ -62,6 +64,39 @@ class ServerContext:
 
 class Neo4jConnector(MultiGraphConnector):
     """Backward-compatible alias for the multi-instance graph connector."""
+
+    def get_schema(self, database: str, *, graph_id: Optional[str] = None) -> str:
+        target = self.resolve_target(database=database, graph_id=graph_id)
+        driver = self._get_driver(target.uri, target.user, target.password)
+        return DatabaseManager._schema_info_from_driver(
+            driver, target.database, graph_id=target.graph_id,
+            ontology_id=target.ontology_id, vocabulary_profile=target.vocabulary_profile,
+            description=target.description,
+        )
+
+
+@dataclass
+class ScopedSemanticReader:
+    """Bind database-only semantic reads to the graph selected for each database."""
+
+    proxy: QueryProxy
+    workspace_id: str
+    targets: dict[str, GraphTarget]
+
+    def query(
+        self, cypher: str, *, database: str, params: Optional[dict[str, Any]] = None
+    ) -> list[dict[str, Any]]:
+        target = self.targets.get(database)
+        if target is None:
+            raise ValueError(f"Database '{database}' is outside the allowed graph scope.")
+        return self.proxy.query(QueryRequest(
+            cypher=cypher,
+            workspace_id=self.workspace_id,
+            database=database,
+            graph_id=target.graph_id,
+            ontology_profile=target.vocabulary_profile,
+            params=params,
+        ))
 
 
 _neo4j_conn: Optional[Neo4jConnector] = None
@@ -96,7 +131,9 @@ def get_db_manager_service() -> DatabaseManager:
 def get_agent_factory_service() -> DebateAgentFactory:
     global _agent_factory
     if _agent_factory is None:
-        _agent_factory = DebateAgentFactory(get_neo4j_connector_service())
+        _agent_factory = DebateAgentFactory(
+            get_neo4j_connector_service(), query_proxy=get_graph_query_proxy_service()
+        )
     return _agent_factory
 
 
@@ -218,7 +255,10 @@ def get_graphs_impl() -> str:
     return json.dumps([target.to_public_dict() for target in graph_registry.list_graphs()])
 
 
-def get_schema_impl(database: str = "neo4j") -> str:
+def get_schema_impl(database: str = "neo4j", *, graph_id: Optional[str] = None) -> str:
     if not db_registry.is_valid(database):
         return f"Error: Unknown database '{database}'. Valid: {db_registry.list_databases()}"
-    return get_neo4j_connector_service().get_schema(database)
+    connector = get_neo4j_connector_service()
+    if graph_id is not None:
+        return connector.get_schema(database, graph_id=graph_id)
+    return connector.get_schema(database)

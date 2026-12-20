@@ -118,7 +118,8 @@ def test_debate_no_data_detector_handles_agent_phrase_variants():
 async def test_debate_orchestrator_uses_starting_agent(monkeypatch):
     class _Runtime:
         @staticmethod
-        async def run(*, agent, input, context):
+        async def run(*, agent: object, input: str, context: object, max_turns: int) -> types.SimpleNamespace:
+            assert max_turns == 10
             return types.SimpleNamespace(final_output=f"{agent.name}:{input}", chat_history=[])
 
         @staticmethod
@@ -150,7 +151,8 @@ async def test_debate_orchestrator_uses_semantic_preflight_when_supported(monkey
 
     class _Runtime:
         @staticmethod
-        async def run(*, agent, input, context):
+        async def run(*, agent: object, input: str, context: object, max_turns: int) -> types.SimpleNamespace:
+            assert max_turns == 10
             calls.append(agent.name)
             if agent.name == "Supervisor":
                 return types.SimpleNamespace(final_output=f"Supervisor:{input}", chat_history=[])
@@ -204,7 +206,8 @@ async def test_debate_orchestrator_falls_back_to_semantic_flow_on_no_data(monkey
 
     class _Runtime:
         @staticmethod
-        async def run(*, agent, input, context):
+        async def run(*, agent: object, input: str, context: object, max_turns: int) -> types.SimpleNamespace:
+            assert max_turns == 10
             if agent.name == "Supervisor":
                 return types.SimpleNamespace(final_output=f"Supervisor:{input}", chat_history=[])
             return types.SimpleNamespace(final_output="I could not find any data.", chat_history=[])
@@ -281,7 +284,8 @@ async def test_debate_orchestrator_falls_back_to_semantic_flow_on_no_data(monkey
 async def test_debate_orchestrator_runs_graph_agent_when_preflight_is_unsupported(monkeypatch):
     class _Runtime:
         @staticmethod
-        async def run(*, agent, input, context):
+        async def run(*, agent: object, input: str, context: object, max_turns: int) -> types.SimpleNamespace:
+            assert max_turns == 10
             if agent.name == "Supervisor":
                 return types.SimpleNamespace(final_output=f"Supervisor:{input}", chat_history=[])
             return types.SimpleNamespace(final_output="Graph agent answer.", chat_history=[])
@@ -335,7 +339,8 @@ async def test_debate_orchestrator_falls_back_to_semantic_flow_on_agent_error(mo
 
     class _Runtime:
         @staticmethod
-        async def run(*, agent, input, context):
+        async def run(*, agent: object, input: str, context: object, max_turns: int) -> types.SimpleNamespace:
+            assert max_turns == 10
             if agent.name == "Supervisor":
                 return types.SimpleNamespace(final_output=f"Supervisor:{input}", chat_history=[])
             raise RuntimeError("tool failure")

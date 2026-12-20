@@ -190,11 +190,23 @@ class GraphRegistry:
     def get_graph(self, graph_id: str) -> Optional[GraphTarget]:
         return self._graphs.get(graph_id)
 
-    def find_by_database(self, database: str) -> Optional[GraphTarget]:
-        for target in self._graphs.values():
-            if target.database == database:
-                return target
-        return None
+    def find_by_database(
+        self, database: str, *, graph_ids: Optional[List[str]] = None
+    ) -> Optional[GraphTarget]:
+        """Resolve a database alias only when it identifies one graph in scope."""
+        targets = self._graphs.values() if graph_ids is None else (
+            self._graphs.get(key) for key in dict.fromkeys(graph_ids)
+        )
+        match = None
+        for target in targets:
+            if target is None:
+                raise ValueError("Requested graph is no longer registered.")
+            if target.database != database:
+                continue
+            if match is not None:
+                raise ValueError(f"Ambiguous database '{database}'. Specify a graph_id.")
+            match = target
+        return match
 
     def is_valid_graph(self, graph_id: str) -> bool:
         return graph_id in self._graphs

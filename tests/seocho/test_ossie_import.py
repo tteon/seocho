@@ -502,3 +502,168 @@ def test_invalid_imports_are_not_repaired(case: str) -> None:
         source["relationships"][0]["to_columns"] = []
     with pytest.raises(Clarify):
         ImportAudit(source, ao, **SCOPE)
+
+
+def hint(source: str, target: str) -> dict:
+    return dict(
+        source_database="db",
+        source_schema="public",
+        source_table="orders",
+        source_column=source,
+        target_database="db",
+        target_schema="public",
+        target_table="customers",
+        target_column=target,
+    )
+
+
+def test_grouped_hints_require_every_pair_once() -> None:
+    source, ao = documents(composite=True)
+    finding = ImportAudit(
+        source, ao, exported=ao, db=database(composite=True), **SCOPE
+    ).inspect(CITY)
+    x, y = (hint(*pair) for pair in PAIR)
+    assert finding.check_hint((y, x)) == "KEYS_MATCH"
+    assert finding.check_hint((x, x)) == "ROUTE_MISMATCH"
+    assert finding.check_hint((x, hint("tenant", "id"))) == "ROLE_MISMATCH"
+    assert finding.check_hint((dict(x, source_schema="private"),)) == "ROUTE_MISMATCH"
+    assert finding.check_hint((dict(x, target_column=[]),)) == "INVALID_HINT"
+    raw: Any = "JOIN customers ON true"
+    assert finding.check_hint((raw,)) == "INVALID_HINT"
+
+
+def test_imported_report_checks_every_occurrence_on_current_snapshot() -> None:
+    from seocho.semantic_layer.ossie_import import ImportedColumn, ImportedReport
+
+    source, ao = documents(composite=True)
+    db = database(composite=True)
+    cursor = db.cursor.return_value
+    cursor.fetchone.side_effect = [
+        ("on", "repeatable read"),
+        ("db",),
+        ("on", "repeatable read"),
+        ("on", "repeatable read"),
+        None,
+    ]
+    cursor.description = [("region",)]
+    cursor.fetchmany.return_value = [("East",)]
+    data = dataset(CompositeEdge("orders", "customers", PAIR))
+    scope = Scope("acme", "reader", "analyst", "session")
+    router = Router(lambda _: Access("v1", frozenset({"sales", "approved"})))
+    audit = ImportAudit(source, ao, exported=ao, db=database(composite=True), **SCOPE)
+    pin = Binding(audit.inspect(CITY).fingerprint, ("buyer_role",))
+    group = ImportedColumn(CITY, pin, hints=(hint("billing", "id"),))
+    selection = ImportedColumn(
+        replace(CITY, occurrence="sales/filter/0"), hints=(hint("buyer", "id"),)
+    )
+    request = ImportedReport(
+        source=source,
+        converted=ao,
+        exported=ao,
+        fields=(group,),
+        filters=((selection, "East"),),
+        **SCOPE,
+    )
+    report = router.run(
+        scope,
+        db,
+        data,
+        (("region", "TEXT"),),
+        imported=request,
+        required_filters=("region",),
+    )
+    assert report.route == "imported_sql" and report.rows == (("East",),)
+    assert report.usage.model_calls == 0 and report.usage.memory_reads == 0
+    assert [(h.occurrence, h.status, h.path) for h in report.hint_checks] == [
+        ("sales/group/0", "ROLE_MISMATCH", ("buyer_role",)),
+        ("sales/filter/0", "PARTIAL_COMPOSITE", ("buyer_role",)),
+    ]
+    assert "billing" not in repr(report)
+    sql, args = cursor.execute.call_args.args
+    assert sql.count("LEFT JOIN") == 1 and "billing" not in sql
+    assert 'a0."buyer" = a1."id" AND a0."tenant" = a1."org"' in sql
+    assert "East" not in sql and args == ("East",)
+
+
+def test_imported_report_fails_closed_on_missing_authority() -> None:
+    from seocho.semantic_layer.ossie_import import ImportedColumn, ImportedReport
+
+    source, ao = documents(parallel=True)
+    audit = ImportAudit(source, ao, exported=ao, db=database(), **SCOPE)
+    pin = Binding(audit.inspect(CITY).fingerprint, ("buyer_role",))
+    group = ImportedColumn(CITY, pin, (hint("billing", "id"),))
+    other = replace(CITY, occurrence="sales/filter/0")
+    request = ImportedReport(
+        source=source, converted=ao, exported=ao, fields=(group,), **SCOPE
+    )
+    scope = Scope("acme", "reader", "analyst", "session")
+    router = Router(lambda _: Access("v1", frozenset({"sales", "approved"})))
+    data = dataset(Edge("orders", "buyer", "customers", "id"))
+    expected = (("region", "TEXT"),)
+    for req, why in (
+        (
+            replace(request, filters=((ImportedColumn(other), "East"),)),
+            "AMBIGUOUS_PATH",
+        ),
+        (
+            replace(request, filters=((ImportedColumn(other, pin), "East"),)),
+            "STALE_BINDING",
+        ),
+        (replace(request, filters=((group, "East"),)), "occurrence"),
+        (replace(request, fields=()), "shape"),
+        (replace(request, fields=(group,) * 9), "shape"),
+        (replace(request, workspace_id="foreign"), "scope"),
+        (replace(request, revision="stale"), "scope"),
+        (request, "missing required filters"),
+    ):
+        db = database()
+        with pytest.raises(Clarify, match=why):
+            router.run(
+                scope, db, data, expected, imported=req, required_filters=("region",)
+            )
+        db.cursor.return_value.fetchmany.assert_not_called()
+    db = database()
+    with pytest.raises(Clarify, match="one route"):
+        router.run(scope, db, data, expected, imported=request, lookup=Lookup("r1", ()))
+    db.cursor.assert_not_called()
+    with pytest.raises(PermissionError):
+        Router(lambda _: Access("v1", frozenset())).run(
+            scope, db, data, expected, imported=request
+        )
+    db.cursor.assert_not_called()
+    with pytest.raises(PermissionError):
+        Router(lambda _: Access("v1", frozenset({"sales"}))).run(
+            scope, db, data, expected, imported=request
+        )
+    db.cursor.return_value.fetchmany.assert_not_called()
+
+
+def test_discovery_requires_agreement_of_both_catalogs() -> None:
+    from seocho.semantic_layer.ossie_import import ImportedColumn, ImportedReport
+
+    source, ao = documents()
+    data = dataset(Edge("orders", "buyer", "customers", "id"))
+    req = ImportedReport(
+        source=source,
+        converted=ao,
+        exported=ao,
+        fields=(ImportedColumn(CITY),),
+        **SCOPE,
+    )
+    assert req.plan(database(), data)[1][0].status == "NO_HINT"
+    # A role missing from the import can still make the host catalog ambiguous.
+    edges = {
+        **data.catalog.edges,
+        "bill_to": Edge("orders", "billing", "customers", "id"),
+    }
+    both = replace(data, catalog=replace(data.catalog, edges=edges))
+    with pytest.raises(Clarify, match="ambiguous"):
+        req.plan(database(), both)
+    wrong = ImportedColumn(CITY, hints=(hint("billing", "id"),))
+    with pytest.raises(Clarify, match="ROLE_MISMATCH"):
+        replace(req, fields=(wrong,)).plan(database(), data)
+    # A renderer changing values cannot pass an equality check.
+    for adjustment in ({"trim": True}, {"method": "normalize"}):
+        changed = ImportedColumn(CITY, hints=(dict(hint("buyer", "id"), **adjustment),))
+        with pytest.raises(Clarify, match="UNSUPPORTED_HINT"):
+            replace(req, fields=(changed,)).plan(database(), data)

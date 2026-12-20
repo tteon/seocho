@@ -11,6 +11,7 @@ from seocho.memory.agent import Scope
 from seocho.memory.agent.types import Policy, text
 from seocho.memory.contracts import AnswerReceipt
 
+from .ossie_import import HintCheck, ImportedReport
 from .report_paths import Lookup, resolve
 from .role_sql import Clarify
 from .tool_routing import choice_index, menu_request
@@ -104,6 +105,7 @@ class Report:
     prior_receipt: AnswerReceipt | None
     choice_index: int | None
     usage: Usage
+    hint_checks: tuple[HintCheck, ...] = ()
 
 
 def _choose(
@@ -188,6 +190,7 @@ class Router:
         changes: tuple[Change, ...] = (),
         menu: Menu | None = None,
         lookup: Lookup | None = None,
+        imported: ImportedReport | None = None,
         required_filters: tuple[str, ...] = (),
         budget: Budget = _DEFAULT_BUDGET,
         usage: Usage | None = None,
@@ -197,9 +200,9 @@ class Router:
         meter = usage if usage is not None else Usage()
         if meter != Usage():
             raise Clarify("fresh meter required")
-        if sum(item is not None for item in (plan, previous, menu, lookup)) != 1 or (
-            changes and previous is None
-        ):
+        if sum(
+            item is not None for item in (plan, previous, menu, lookup, imported)
+        ) != 1 or (changes and previous is None):
             raise Clarify("one route required")
         grant = self.policy(scope)
         grant.require(data.dataset_id)
@@ -212,6 +215,7 @@ class Router:
             grant.require(*bound.sources)
             return bound
 
+        hint_checks: tuple[HintCheck, ...] = ()
         receipt = None
         choice = None
         if previous is not None:
@@ -250,6 +254,10 @@ class Router:
                 raise PermissionError("access changed during selection")
             effective = menu.options[choice][1]
             bound = options[choice]
+        elif imported is not None:
+            route = "imported_sql"
+            effective, hint_checks = imported.plan(db, data)
+            bound = checked(effective)
         elif lookup is not None:
             route = "role_sql"
             effective = resolve(data, lookup)
@@ -286,4 +294,5 @@ class Router:
             receipt,
             choice,
             meter,
+            hint_checks,
         )

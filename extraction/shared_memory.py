@@ -7,6 +7,7 @@ intermediate results.
 """
 
 import hashlib
+import json
 import logging
 from collections import OrderedDict
 from dataclasses import dataclass, field
@@ -43,12 +44,13 @@ class SharedMemory:
         """Retrieve an intermediate result."""
         return self._store.get(key, default)
 
-    def cache_query_result(self, db_name: str, query: str, result: str) -> None:
+    def cache_query_result(self, db_name: str, query: str, result: str,
+                           *, params: Optional[Dict[str, Any]] = None) -> None:
         """Cache a Cypher query result to avoid re-execution.
 
         Evicts the oldest entry when MAX_QUERY_CACHE_SIZE is exceeded.
         """
-        cache_key = self._make_cache_key(db_name, query)
+        cache_key = self._make_cache_key(db_name, query, params)
         self._query_cache[cache_key] = result
         # Move to end (most recently used)
         self._query_cache.move_to_end(cache_key)
@@ -56,11 +58,12 @@ class SharedMemory:
         while len(self._query_cache) > MAX_QUERY_CACHE_SIZE:
             evicted_key, _ = self._query_cache.popitem(last=False)
             logger.debug("SharedMemory EVICT: %s", evicted_key[:16])
-        logger.debug("SharedMemory CACHE: %s (db=%s)", cache_key[:16], db_name)
+        logger.debug("SharedMemory CACHE: %s", cache_key[:16])
 
-    def get_cached_query(self, db_name: str, query: str) -> Optional[str]:
+    def get_cached_query(self, db_name: str, query: str, *,
+                         params: Optional[Dict[str, Any]] = None) -> Optional[str]:
         """Look up a previously cached query result."""
-        cache_key = self._make_cache_key(db_name, query)
+        cache_key = self._make_cache_key(db_name, query, params)
         result = self._query_cache.get(cache_key)
         if result is not None:
             # Move to end on access (LRU)
@@ -72,6 +75,10 @@ class SharedMemory:
         return dict(self._store)
 
     @staticmethod
-    def _make_cache_key(db_name: str, query: str) -> str:
-        normalized = query.strip().lower()
-        return f"{db_name}:{hashlib.md5(normalized.encode()).hexdigest()}"
+    def _make_cache_key(
+        db_name: str, query: str, params: Optional[Dict[str, Any]] = None
+    ) -> str:
+        # Case is significant for labels, properties and string literals.
+        # Keep JSON scalar types distinct (notably True, 1, 1.0 and "1").
+        payload = json.dumps([db_name, query, params], sort_keys=True, allow_nan=False)
+        return hashlib.sha256(payload.encode()).hexdigest()

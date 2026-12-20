@@ -153,6 +153,11 @@ class AgentFactory:
         _db = graph_target.database
         _schema = schema_info
         _profile = graph_target.to_public_dict()
+        descriptor = getattr(ontology_context, "descriptor", None)
+        _scope = json.dumps([
+            _graph_id, _db, graph_target.uri, graph_target.user, workspace_id,
+            getattr(descriptor, "context_hash", None),
+        ])
 
         _skew = _detect_ontology_skew(
             connector,
@@ -171,14 +176,16 @@ class AgentFactory:
             # SharedMemory cache integration (if available)
             shared_mem = getattr(getattr(context, "context", None), "shared_memory", None)
             if shared_mem is not None:
-                cached = shared_mem.get_cached_query(_graph_id, query)
+                cached = shared_mem.get_cached_query(_scope, query)
                 if cached is not None:
                     return f"[CACHED] {cached}"
 
             result = connector.run_cypher(query, graph_id=_graph_id, database=_db)
 
-            if shared_mem is not None:
-                shared_mem.cache_query_result(_graph_id, query, result)
+            # The connector serializes successful rows as an array, including [].
+            # Never memoize its error string or parse a large result a second time.
+            if shared_mem is not None and result.startswith("["):
+                shared_mem.cache_query_result(_scope, query, result)
 
             return result
 

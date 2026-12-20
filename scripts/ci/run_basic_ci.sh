@@ -114,7 +114,6 @@ uv run pytest \
   tests/seocho/test_bench_annotation.py \
   tests/seocho/test_finder_benchmark_script.py \
   tests/seocho/test_indexing_design.py \
-  tests/seocho/test_indexing_quality_metrics.py \
   tests/seocho/test_declared_vocabulary_reaches_extraction.py \
   tests/seocho/test_dedup_scope.py \
   tests/seocho/test_indexing_fallback_honesty.py \
@@ -136,7 +135,6 @@ uv run pytest \
   tests/seocho/test_tracing.py \
   tests/seocho/test_observability_wiring.py \
   tests/seocho/test_metrics_never_fail_the_work.py \
-  tests/seocho/test_histogram_buckets.py \
   tests/seocho/test_trace_span_context.py \
   tests/seocho/test_observability_contract.py \
   tests/seocho/test_golden_signal_emitters.py \
@@ -206,6 +204,10 @@ uv run pytest \
   tests/seocho/test_env_contract.py \
   rust/crates/seocho-llm-conformance/python/test_exchange_v1.py \
   -q
+
+# Run the two SDK-backed modules together. If both skip at collection, pytest
+# exits with no tests collected instead of hiding the gap in the main suite.
+uv run pytest -q tests/seocho/test_indexing_quality_metrics.py tests/seocho/test_histogram_buckets.py
 
 # These suites install an agents stub at import time. Keep it out of the API suite.
 uv run pytest -q extraction/tests/test_agent_factory.py extraction/tests/test_debate.py

@@ -690,6 +690,59 @@ never forward the failed input to a memory writer. The route performs no
 model call, memory write or result reuse. Existing routes return an empty
 `hint_checks` tuple.
 
+#### Reuse an approved report after import
+
+For a single reviewed fact metric, keep a trusted registry entry per report.
+This example assumes a reviewer approved both the grouping and filter
+through the handoff below. Keep the approval key and report ID distinct.
+The report catalog version is independent of an AO export generation.
+
+```python
+from seocho.semantic_layer.ossie_import import Reference
+from seocho.semantic_layer.reviewed_import import ReviewedImport, Selection
+
+entry = ReviewedImport(
+    workspace_id=data.workspace_id, dataset_id=data.dataset_id,
+    revision=data.catalog.version, key=approval_key,
+    dimensions=(Selection(Reference("group/0", "orders", "countries", "id"),
+                          ("customer", "buyer_country")),),
+    where=(Selection(Reference("filter/0", "orders", "countries", "id"),
+                     ("shipping",)), "CA"),
+    metric="revenue", unit="USD",
+    output=(("buyer_country", "TEXT"), ("revenue", "INTEGER")),
+)
+result = entry.run(router, scope, db, data, source=source,
+                   converted=converted, exported=exported)
+```
+
+Resolve up to eight dimensions and one equality filter on a common
+fact branch. After checking names, require a complete bounded search.
+For reachable references, check explicit paths before ambiguity.
+The following order applies across the supported metric references.
+
+| First matching condition | Outcome |
+|---|---|
+| A dimension is unreachable | `E_NO_PATH` |
+| Only the filter is unreachable | `E_UNSUPPORTED_FILTER_PATH` |
+| A chosen route no longer reaches its destination | `E_INVALID_PATH_BINDING` and a one-based failed step |
+| An unbound reference has multiple routes | `E_AMBIGUOUS_PATH` |
+
+The invalid-binding error is proposed in [Ossie #1105](https://github.com/apache/ossie/issues/1105).
+This implementation covers a subset. Stored reports also require an
+explicit path for every remote reference, even if only one route exists.
+Resolution produces temporary pins on this read. Existing whole-document
+pins still expire on a source edit.
+
+Recheck physical and semantic keys and the host catalog. Recompile the
+reviewed plan and compare its binding and the entire requested plan.
+A key edit with unchanged names can pass resolution and fail this check.
+A description edit can pass if the catalog version and all dependencies
+match. A successful read uses four receipt reads across preview and
+confirmation and returns up to 100 current rows. It makes no model call
+and writes no memory. A changed grant, old review or inconsistent export
+must withhold the result. The host owns synchronization across systems.
+See the [optional HTTP MCP tool](https://github.com/tteon/seocho/tree/main/examples/auto_ontology#offer-a-reviewed-report-by-id).
+
 ### Publish and reuse
 
 Register the `sql_handoff.RULE` binding in an approved ontology.

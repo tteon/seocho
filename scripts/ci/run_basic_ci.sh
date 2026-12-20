@@ -167,6 +167,7 @@ uv run pytest \
   tests/seocho/test_ontology_agent.py \
   tests/seocho/test_interactive_sql.py \
   tests/seocho/test_ossie_import.py \
+  tests/seocho/test_ao_reports.py \
   tests/seocho/test_inference.py \
   tests/seocho/test_verified_sql.py \
   tests/seocho/test_semantic_role_sql.py \

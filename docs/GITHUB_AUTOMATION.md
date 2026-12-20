@@ -50,7 +50,7 @@ If a PR fails here, prefer fixing the source code, docs, or reusable scripts
 that the workflow calls before patching workflow YAML.
 
 `run_basic_ci.sh` compiles tracked Python sources and runs Ruff on tracked
-Python files, then runs the curated SDK/runtime pytest set and repository contract
+Python files and notebook code cells, then runs the curated SDK/runtime pytest set and repository contract
 checks. Experiment evidence modules additionally run strict mypy with skipped
 legacy imports, plus Ruff E4/E7/E9/F/B/UP/SIM rules. This incremental gate covers
 run outcomes, persistence, fingerprints, comparisons and the saved-run CLI; it
@@ -189,12 +189,13 @@ without opening a graph connection or sending a model request.
 To reproduce the Ruff gate from the repository root, run
 
 ```bash
-git ls-files -z -- '*.py' '*.pyi' | xargs -0 -r uv run ruff check --select E9,F --
+git ls-files -z -- '*.py' '*.pyi' '*.ipynb' | xargs -0 -r uv run ruff check --select E9,F --
 ```
 
 Basic CI checks all tracked Python sources and stubs, including tests, scripts,
 examples and the Rust conformance harness. Public re-exports must be explicit.
-The file list excludes untracked experiments and notebook cells. The gate also
+Ruff checks code cells in tracked notebooks without executing them. Untracked
+experiments are excluded. The gate also
 runs ontology validation, empty graph loads, agent factory and query cache scope
 tests alongside the existing regressions (ADR-0234).
 

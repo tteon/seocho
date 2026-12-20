@@ -23,6 +23,7 @@ from seocho.semantic_layer.tool_routing import next_action, named_choice
 from seocho.semantic_layer.role_sql import Catalog, Clarify, Edge, Field, Sum
 from seocho.semantic_layer.sql_handoff import DRAFT, REVIEW, RULE, Handoff, Reviewed
 from seocho.semantic_layer.sql_router import (
+    Advice,
     Budget,
     Completion,
     Confirmed,
@@ -1051,3 +1052,109 @@ def test_review_change_from_another_worker(
         assert key not in handoff.records
     else:
         assert grant.version == "v2"
+
+
+def test_suggest_can_compare_roles_without_reporting(
+    db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    trace: list[str] = []
+    db.set_trace_callback(trace.append)
+    seller = replace(PLAN, fields=("seller_region",))
+    menu = Menu(
+        "Which region?", (("Buyer's region", PLAN), ("Seller's region", seller))
+    )
+    outputs = (OUTPUT, (("seller_region", "TEXT"), ("revenue", "INTEGER")))
+
+    def complete(request: dict[str, Any]) -> dict[str, Any]:
+        assert json.loads(request["messages"][1]["content"]) == {
+            "question": "Which region?",
+            "options": ["Buyer's region", "Seller's region"],
+        }
+        return tool_response()
+
+    router = Router(policy, selector=ToolSelector(lambda _: 150, complete))
+    advice = router.suggest(
+        READER, db, dataset, menu, outputs, required_filters=("year",), budget=CAP
+    )
+    assert advice == Advice(
+        1, "Seller's region", Usage(model_calls=1, input_tokens=140, output_tokens=7)
+    )
+    assert not any(s.startswith(("SELECT 1 FROM main.", "SELECT a1.")) for s in trace)
+    assert "Seller" not in repr(advice)
+
+
+def test_suggestions_require_authorized_options_and_an_explicit_budget(
+    db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    router = Router(
+        policy, selector=ToolSelector(lambda _: 100, lambda _: pytest.fail("sent"))
+    )
+    for menu, outputs, budget in (
+        (CHOICE, (OUTPUT,), CAP),
+        (CHOICE, (OUTPUT, OUTPUT), Budget()),
+        (replace(CHOICE, options=CHOICE.options[:1]), (OUTPUT,), CAP),
+        (CHOICE, (OUTPUT, OUTPUT[::-1]), CAP),
+        (CHOICE, (OUTPUT, OUTPUT), replace(CAP, input_tokens=99)),
+    ):
+        with pytest.raises(Clarify):
+            router.suggest(READER, db, dataset, menu, outputs, budget=budget)
+    with pytest.raises(Clarify):
+        router.suggest(
+            READER,
+            db,
+            dataset,
+            CHOICE,
+            (OUTPUT, OUTPUT),
+            required_filters=("missing",),
+            budget=CAP,
+        )
+    with pytest.raises(Clarify):
+        router.suggest(
+            READER,
+            db,
+            dataset,
+            CHOICE,
+            (OUTPUT, OUTPUT),
+            usage=Usage(model_calls=1),
+            budget=CAP,
+        )
+    with pytest.raises(PermissionError):
+        router.suggest(
+            READER,
+            db,
+            replace(dataset, workspace_id="other"),
+            CHOICE,
+            (OUTPUT, OUTPUT),
+            budget=CAP,
+        )
+    grant = policy(READER)
+    restricted = replace(
+        router, policy=lambda _: replace(grant, sources=grant.sources - {"roles"})
+    )
+    with pytest.raises(PermissionError):
+        restricted.suggest(READER, db, dataset, CHOICE, (OUTPUT, OUTPUT), budget=CAP)
+
+
+def test_abstention_and_revoked_advice_return_no_choice(
+    db: sqlite3.Connection, dataset: Dataset
+) -> None:
+    grant = policy(READER)
+
+    def revoke(request: dict[str, Any]) -> dict[str, Any]:
+        nonlocal grant
+        grant = replace(grant, version="v2")
+        return tool_response()
+
+    router = Router(lambda _: grant, selector=ToolSelector(lambda _: 150, revoke))
+    with pytest.raises(PermissionError):
+        router.suggest(READER, db, dataset, CHOICE, (OUTPUT, OUTPUT), budget=CAP)
+    abstain = replace(
+        router,
+        selector=ToolSelector(lambda _: 150, lambda _: tool_response('{"choice":-1}')),
+    )
+    meter = Usage()
+    with pytest.raises(Clarify):
+        abstain.suggest(
+            READER, db, dataset, CHOICE, (OUTPUT, OUTPUT), budget=CAP, usage=meter
+        )
+    assert meter == Usage(model_calls=1, input_tokens=140, output_tokens=7)

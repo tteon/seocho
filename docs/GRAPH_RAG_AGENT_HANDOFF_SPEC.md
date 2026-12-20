@@ -794,3 +794,11 @@ These controls extend [ADR-0245](decisions/ADR-0245-verified-sql.md).
 They leave existing loops unchanged. Run
 `uv run pytest -q tests/seocho/test_interactive_sql.py` for the offline
 state transitions and retrieval controls.
+
+### Request-local Cypher memo
+
+Only the connector's successful row arrays enter the graph tool memo.
+Reuse requires the same target, database, principal, workspace, ontology
+context and exact query text. The cache also accepts JSON parameters with
+typed scalar identity. A failed read can be retried within the request.
+Never share this memo between requests or use a hit as approval of a fact.

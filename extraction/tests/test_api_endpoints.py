@@ -1483,3 +1483,155 @@ def test_tools_default_only_to_the_single_allowed_database(app_module, monkeypat
     assert "specify" in app_module.get_schema_tool(wrapper).lower()
     assert "specify" in app_module.execute_cypher_tool(wrapper, "RETURN 1").lower()
     assert proxy.query.call_count == get_schema.call_count == 1
+
+
+@pytest.fixture
+def shared_database(
+    app_module: types.ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> MagicMock:
+    """Two graphs use the same database and different drivers and profiles."""
+    from extraction import graph_connector
+    from extraction.config import DatabaseRegistry, GraphRegistry
+    from runtime import memory_service, server_runtime
+    from seocho.query.query_proxy import QueryProxy
+
+    dbs = DatabaseRegistry()
+    graphs = GraphRegistry(dbs)
+    for name in ("east", "west"):
+        graphs.register(name, database="books", uri=f"bolt://{name}", vocabulary_profile=name)
+    for module in (app_module, graph_connector, memory_service, server_runtime):
+        monkeypatch.setattr(module, "graph_registry", graphs)
+        monkeypatch.setattr(module, "db_registry", dbs)
+
+    def driver(uri: str, user: str, password: str) -> MagicMock:
+        result = MagicMock()
+        session = result.session.return_value.__enter__.return_value
+        session.run.return_value = [MagicMock(data=lambda: {"source": uri})]
+        return result
+
+    dispatch = MagicMock(side_effect=driver)
+    connector = graph_connector.MultiGraphConnector()
+    monkeypatch.setattr(connector, "_get_driver", dispatch)
+    proxy = QueryProxy(connector, enforce_workspace_filter=False)
+    monkeypatch.setattr(app_module, "query_proxy", proxy)
+    return dispatch
+
+
+def test_tools_distinguish_graphs_sharing_a_database(
+    app_module: types.ModuleType, shared_database: MagicMock, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    schema = MagicMock(return_value="west schema")
+    monkeypatch.setattr(app_module, "get_schema_impl", schema)
+    scope = app_module.ServerContext(
+        user_id="reader", workspace_id="ws", allowed_databases=["books"],
+        allowed_graph_ids=["west"],
+    )
+    wrapper = types.SimpleNamespace(context=scope)
+    assert "outside" in app_module.get_schema_tool(wrapper, graph_id="east")
+    assert "outside" in app_module.execute_cypher_tool(wrapper, "RETURN 1", graph_id="east")
+    assert "does not match" in app_module.execute_cypher_tool(
+        wrapper, "RETURN 1", database="neo4j", graph_id="west"
+    )
+    schema.assert_not_called()
+    shared_database.assert_not_called()
+    assert scope.tool_invocations == 0
+    assert app_module.get_schema_tool(wrapper) == "west schema"
+    schema.assert_called_once_with("books", graph_id="west")
+    assert app_module.execute_cypher_tool(wrapper, "RETURN 1") == '[{"source": "bolt://west"}]'
+
+    scope.allowed_graph_ids = ["west", "east"]
+    assert "Ambiguous" in app_module.get_schema_tool(wrapper)
+    assert "Ambiguous" in app_module.execute_cypher_tool(wrapper, "RETURN 1", database="books")
+    assert scope.tool_invocations == 1
+    assert app_module.execute_cypher_tool(wrapper, "RETURN 1", graph_id="east") == (
+        '[{"source": "bolt://east"}]'
+    )
+    assert [call.args[0] for call in shared_database.call_args_list] == ["bolt://west", "bolt://east"]
+
+
+@pytest.mark.anyio
+async def test_ambiguous_graph_scope_fails_before_dispatch(
+    client: httpx.AsyncClient, shared_database: MagicMock
+) -> None:
+    for path, scope in (
+        ("/run_agent", {"graph_ids": ["books"]}),
+        ("/run_agent", {"graph_ids": ["east", "west"]}),
+        ("/run_agent_semantic", {"databases": ["books"]}),
+        ("/run_agent_semantic", {"graph_ids": ["west"], "databases": ["neo4j"]}),
+    ):
+        response = await client.post(path, json={"query": "Who wrote this?", **scope})
+        assert response.status_code == 400, response.text
+    shared_database.assert_not_called()
+
+
+def test_semantic_reads_and_ontology_probes_use_graph_ids(
+    app_module: types.ModuleType, shared_database: MagicMock
+) -> None:
+    from runtime.memory_service import GraphMemoryService
+
+    for graph_id in ("west", "east"):
+        flow = app_module._semantic_flow_for_scope("ws", [graph_id], ["books"])
+        metadata = flow.constraint_builder.build_for_database("books", workspace_id="ws")
+        assert metadata["graph_id"] == metadata["vocabulary_profile"] == graph_id
+        assert flow.resolver.connector.query("RETURN 1", database="books") == [
+            {"source": f"bolt://{graph_id}"}
+        ]
+        with pytest.raises(ValueError, match="outside"):
+            flow.resolver.connector.query("RETURN 1", database="other")
+
+    service = GraphMemoryService(
+        db_manager=None, runtime_raw_ingestor=None, semantic_agent_flow=None,
+        query_proxy=app_module.query_proxy,
+    )
+    status = service.ontology_context_mismatch(
+        workspace_id="ws", databases=["books"], graph_ids=["east", "west"]
+    )
+    assert [row["graph_id"] for row in status["databases"]] == ["east", "west"]
+    assert [call.args[0] for call in shared_database.call_args_list] == [
+        "bolt://west", "bolt://east", "bolt://east", "bolt://west"
+    ]
+
+
+@pytest.mark.anyio
+async def test_enforced_routes_use_tools_and_skip_unsupported_preflight(
+    client: httpx.AsyncClient, app_module: types.ModuleType,
+    shared_database: MagicMock, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from runtime.memory_service import GraphMemoryService
+
+    proxy = app_module.query_proxy
+    monkeypatch.setattr(proxy, "_enforce_workspace_filter", True)
+    monkeypatch.setattr(app_module, "memory_service", GraphMemoryService(
+        db_manager=None, runtime_raw_ingestor=None, semantic_agent_flow=None,
+        query_proxy=proxy,
+    ))
+    runtime = MagicMock()
+    runtime.trace.return_value = nullcontext()
+    runtime.run = AsyncMock(return_value=types.SimpleNamespace(final_output="ok", chat_history=[]))
+    monkeypatch.setattr(app_module, "get_agents_runtime", lambda: runtime)
+    request = {"query": "Who wrote this?", "graph_ids": ["west"], "workspace_id": "library"}
+    response = await client.post("/run_agent_semantic", json=request)
+    assert response.status_code == 400
+    assert "workspace enforcement" in response.text
+    shared_database.assert_not_called()
+
+    response = await client.post("/run_agent", json=request)
+    assert response.status_code == 200
+    assert runtime.run.await_args.kwargs["context"].allowed_graph_ids == ["west"]
+    assert shared_database.call_args.args[0] == "bolt://west"  # scoped ontology summary
+
+    factory = MagicMock()
+    factory.create_agents_for_graphs.return_value = [
+        {"graph": "west", "database": "books", "status": "ready", "reason": "created"}
+    ]
+    factory.get_agents_for_graphs.return_value = {"west": types.SimpleNamespace(graph_database="books")}
+    monkeypatch.setattr(app_module, "agent_factory", factory)
+    debate = MagicMock()
+    debate.run_debate = AsyncMock(return_value={"response": "ok", "trace_steps": [], "debate_results": []})
+    monkeypatch.setattr(app_module, "DebateOrchestrator", MagicMock(return_value=debate))
+    response = await client.post("/run_debate", json=request)
+    assert response.status_code == 200, response.text
+    scope = debate.run_debate.await_args.args[1]
+    assert scope.allowed_graph_ids == ["west"]
+    assert scope.semantic_agent_flow is None and not scope.semantic_flows_by_graph
+    assert [call.args[0] for call in shared_database.call_args_list] == ["bolt://west", "bolt://west"]

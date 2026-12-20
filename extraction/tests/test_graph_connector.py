@@ -4,8 +4,31 @@ import json
 
 from types import SimpleNamespace
 
+import pytest
+
 from .. import graph_connector
-from ..config import GraphTarget
+from ..config import DatabaseRegistry, GraphRegistry, GraphTarget
+
+
+def test_database_alias_must_resolve_to_one_graph(monkeypatch: pytest.MonkeyPatch) -> None:
+    databases = DatabaseRegistry()
+    graphs = GraphRegistry(databases)
+    monkeypatch.setattr(graph_connector, "graph_registry", graphs)
+    monkeypatch.setattr(graph_connector, "db_registry", databases)
+    connector = graph_connector.MultiGraphConnector()
+    assert connector.resolve_target().database == "neo4j"
+    first = graphs.register("east", database="books", uri="bolt://east")
+    assert connector.resolve_target(database="books") == first
+    second = graphs.register("west", database="books", uri="bolt://west")
+    assert connector.resolve_target(graph_id="west") == second
+    assert connector.resolve_target(graph_id="east", database="books") == first
+    assert connector.resolve_target(database="books", uri="bolt://other").uri == "bolt://other"
+    with pytest.raises(ValueError, match="Ambiguous"):
+        connector.resolve_target(database="books")
+    with pytest.raises(ValueError, match="does not match"):
+        connector.resolve_target(graph_id="west", database="neo4j")
+    with pytest.raises(ValueError, match="Invalid graph"):
+        connector.resolve_target(graph_id="", database="neo4j")
 
 
 def _patch_registry(monkeypatch, get_graph):
@@ -129,6 +152,10 @@ def test_run_cypher_uses_graph_bound_driver(monkeypatch):
 
 
 def test_query_normalizes_graph_bound_driver_rows(monkeypatch):
+    databases = DatabaseRegistry()
+    databases.register("kgfibo")
+    monkeypatch.setattr(graph_connector, "db_registry", databases)
+
     class _Record:
         @staticmethod
         def data():

@@ -437,11 +437,12 @@ class GraphMemoryService:
         workspace_id: str,
         databases: Optional[Sequence[str]] = None,
         active_context_hashes: Optional[Dict[str, str]] = None,
+        graph_ids: Optional[Sequence[str]] = None,
     ) -> Dict[str, Any]:
         """Return ontology-context provenance status for runtime query responses.
 
-        ``active_context_hashes`` is an optional ``{database: context_hash}``
-        map carrying the runtime's currently-loaded ontology hash per graph.
+        ``active_context_hashes`` is keyed by graph ID for graph-scoped calls,
+        or by database for legacy database-only calls.
         When provided, indexed graph hashes that differ from the active hash
         surface ``indexed_context_hash_differs_from_active`` in the result's
         ``mismatch_reasons``. Phase 1 plumbs this parameter; Phase 1.5 wires
@@ -450,13 +451,29 @@ class GraphMemoryService:
 
         statuses: List[Dict[str, Any]] = []
         active_hashes = active_context_hashes or {}
-        for database in self._candidate_databases_from_list(databases):
-            target = graph_registry.find_by_database(database)
+        if graph_ids is None:
+            sources = [
+                (database, graph_registry.find_by_database(database))
+                for database in self._candidate_databases_from_list(databases)
+            ]
+        else:
+            sources = []
+            for graph_id in graph_ids:
+                target = graph_registry.get_graph(graph_id)
+                if target is None or (databases is not None and target.database not in databases):
+                    raise ValueError(f"Graph '{graph_id}' is outside the requested scope.")
+                sources.append((target.database, target))
+        for database, target in sources:
+            scope = {"graph_id": target.graph_id} if graph_ids is not None else {}
             rows = self._run_query(
                 database,
-                build_ontology_context_summary_query(include_runtime_fields=True),
+                build_ontology_context_summary_query(
+                    include_runtime_fields=True,
+                    strict_workspace=getattr(self.query_proxy, "enforces_workspace_filter", False),
+                ),
                 {"workspace_id": workspace_id},
                 workspace_id=workspace_id,
+                **scope,
             )
             row = rows[0] if rows else {}
             status = assess_graph_ontology_context_status(
@@ -490,7 +507,7 @@ class GraphMemoryService:
                     )
                 ),
                 expected_ontology_id=str(getattr(target, "ontology_id", "") or ""),
-                expected_context_hash=str(active_hashes.get(database, "") or ""),
+                expected_context_hash=str(active_hashes.get(scope.get("graph_id", database), "") or ""),
                 missing_context_nodes=(
                     int(row.get("missing_context_nodes", 0) or 0)
                     if isinstance(row, dict)
@@ -730,9 +747,16 @@ class GraphMemoryService:
         params: Optional[Dict[str, Any]],
         *,
         workspace_id: str = "default",
+        graph_id: Optional[str] = None,
     ) -> List[Dict[str, Any]]:
+        target = (
+            graph_registry.get_graph(graph_id)
+            if graph_id is not None
+            else graph_registry.find_by_database(database)
+        )
+        if graph_id is not None and (target is None or target.database != database):
+            raise ValueError(f"Graph '{graph_id}' does not match database '{database}'.")
         if self.query_proxy is not None:
-            target = graph_registry.find_by_database(database)
             ontology_profile = str(getattr(target, "vocabulary_profile", "") or "default")
             try:
                 return self.query_proxy.query(
@@ -742,10 +766,13 @@ class GraphMemoryService:
                         workspace_id=workspace_id,
                         database=database,
                         ontology_profile=ontology_profile,
+                        graph_id=graph_id,
                     )
                 )
             except Exception:
                 return []
+        if graph_id is not None:
+            raise ValueError("Graph-scoped queries require a graph-aware query proxy.")
         try:
             with self.db_manager.driver.session(database=database) as session:
                 result = session.run(query, params or {})

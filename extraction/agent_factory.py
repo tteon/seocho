@@ -16,6 +16,7 @@ from seocho.ontology_context import (
     _clean_distinct_strings,
     build_ontology_context_summary_query,
 )
+from seocho.query.query_proxy import QueryProxy, QueryRequest
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +28,7 @@ def _detect_ontology_skew(
     database: str,
     workspace_id: str,
     ontology_context: Optional[Any],
+    query_proxy: Optional[QueryProxy] = None,
 ) -> Optional[Dict[str, Any]]:
     """Probe a graph for ontology context hash drift.
 
@@ -50,11 +52,21 @@ def _detect_ontology_skew(
         return None
 
     try:
-        rows = connector.query(
-            build_ontology_context_summary_query(include_runtime_fields=True),
-            params={"workspace_id": workspace_id},
-            database=database,
+        strict = query_proxy is not None and query_proxy.enforces_workspace_filter
+        cypher = build_ontology_context_summary_query(
+            include_runtime_fields=True, strict_workspace=strict
         )
+        if strict:
+            rows = query_proxy.query(QueryRequest(
+                cypher=cypher, database=database, graph_id=graph_id, workspace_id=workspace_id,
+            ))
+        else:
+            rows = connector.query(
+                cypher,
+                params={"workspace_id": workspace_id},
+                database=database,
+                graph_id=graph_id,
+            )
     except Exception:
         logger.debug(
             "Ontology context skew probe failed for graph %s/%s; not enforcing.",
@@ -109,14 +121,16 @@ def _ontology_skew_error_payload(skew: Dict[str, Any]) -> str:
 class AgentFactory:
     """Creates and manages per-graph specialist agents."""
 
-    def __init__(self, neo4j_connector):
+    def __init__(self, neo4j_connector: Any, *, query_proxy: Optional[QueryProxy] = None) -> None:
         """
         Args:
             neo4j_connector: An object with ``run_cypher(query, database)`` method
                              (e.g. ``Neo4jConnector`` from agent_server).
         """
         self.neo4j_conn = neo4j_connector
+        self._query_proxy = query_proxy or QueryProxy(neo4j_connector)
         self._agents: Dict[str, Agent] = {}
+        self._bindings: Dict[str, tuple[GraphTarget, str, Optional[str]]] = {}
 
     # ------------------------------------------------------------------
     # Public API
@@ -149,6 +163,7 @@ class AgentFactory:
         backward-compatible default keeps existing flows unchanged.
         """
         connector = self.neo4j_conn
+        proxy = self._query_proxy
         _graph_id = graph_target.graph_id
         _db = graph_target.database
         _schema = schema_info
@@ -165,16 +180,37 @@ class AgentFactory:
             database=_db,
             workspace_id=workspace_id,
             ontology_context=ontology_context,
+            query_proxy=proxy,
         )
 
         @function_tool
         def query_graph(context: RunContextWrapper, query: str) -> str:
-            """Execute a Cypher query against this agent's graph target."""
+            """Read the bound graph. Under workspace enforcement, use a simple MATCH
+            and bind each node and relationship with alias._workspace_id = $workspace_id.
+            """
             if _skew is not None:
                 return _ontology_skew_error_payload(_skew)
 
-            # SharedMemory cache integration (if available)
-            shared_mem = getattr(getattr(context, "context", None), "shared_memory", None)
+            request = getattr(context, "context", None)
+            allowed = getattr(request, "allowed_graph_ids", None)
+            if allowed is not None and _graph_id not in allowed:
+                return "Graph is outside the allowed graph scope."
+            current_workspace = getattr(request, "workspace_id", None)
+            if current_workspace is not None or proxy.enforces_workspace_filter:
+                if not current_workspace or current_workspace != workspace_id:
+                    return "Workspace is missing or does not match the graph agent."
+            if proxy.enforces_workspace_filter:
+                # Every enforced read must traverse the current policy, even on a memo hit.
+                rows = proxy.query(QueryRequest(
+                    cypher=query,
+                    graph_id=_graph_id,
+                    database=_db,
+                    ontology_profile=graph_target.vocabulary_profile,
+                    workspace_id=workspace_id,
+                ))
+                return json.dumps(rows)
+
+            shared_mem = getattr(request, "shared_memory", None)
             if shared_mem is not None:
                 cached = shared_mem.get_cached_query(_scope, query)
                 if cached is not None:
@@ -224,6 +260,7 @@ class AgentFactory:
         setattr(agent, "ontology_context_skew", _skew)
 
         self._agents[_graph_id] = agent
+        self._bindings[_graph_id] = (graph_target, workspace_id, getattr(descriptor, "context_hash", None))
         if _skew is not None:
             logger.warning(
                 "Created agent for graph '%s' (database '%s') with ontology context skew; "
@@ -244,7 +281,7 @@ class AgentFactory:
         workspace_id: str = "default",
     ) -> Agent:
         """Backward-compatible alias for database-scoped creation."""
-        target = graph_registry.get_graph(db_name) or graph_registry.ensure_default_graph(db_name)
+        target = graph_registry.find_by_database(db_name) or graph_registry.ensure_default_graph(db_name)
         return self.create_graph_agent(
             target,
             schema_info,
@@ -298,6 +335,8 @@ class AgentFactory:
         for graph_id in graph_ids:
             graph_target = graph_registry.get_graph(graph_id)
             if graph_target is None:
+                self._agents.pop(graph_id, None)
+                self._bindings.pop(graph_id, None)
                 statuses.append(
                     {
                         "graph": graph_id,
@@ -316,6 +355,7 @@ class AgentFactory:
                     exc,
                 )
                 self._agents.pop(graph_id, None)
+                self._bindings.pop(graph_id, None)
                 statuses.append(
                     {
                         "graph": graph_id,
@@ -327,7 +367,9 @@ class AgentFactory:
                 continue
 
             agent_context = contexts.get(graph_id)
-            if graph_id not in self._agents:
+            descriptor = getattr(agent_context, "descriptor", None)
+            binding = (graph_target, workspace_id, getattr(descriptor, "context_hash", None))
+            if self._bindings.get(graph_id) != binding:
                 agent = self.create_graph_agent(
                     graph_target,
                     schema,

@@ -270,7 +270,7 @@ def enforce_read_workspace_scope(cypher: str) -> None:
     security review found and pairs with the driver-level READ access mode.
     """
     stripped = _scope_check_text(cypher)
-    if "$workspace_id" not in stripped:
+    if not re.search(r"\$workspace_id\b", stripped):
         raise WorkspaceFilterMissingError(cypher)
     normalized = " " + re.sub(r"\s+", " ", stripped.upper()) + " "
     if _TAUTOLOGY_RE.search(normalized):
@@ -280,6 +280,92 @@ def enforce_read_workspace_scope(cypher: str) -> None:
     if _PROC_CALL_RE.search(normalized):
         raise WorkspaceScopeViolationError(cypher, "procedure_call_on_read_path")
     verify_workspace_binding(cypher)
+
+
+def _direct_workspace_guards(predicate: str) -> set[str]:
+    """Recognize standalone equality terms in an outer AND expression."""
+    guards: set[str] = set()
+    depth = start = 0
+    for token in re.finditer(r"[()]|\b(?:AND|OR|XOR)\b", predicate + " AND", re.IGNORECASE):
+        if token[0] == "(":
+            depth += 1
+        elif token[0] == ")":
+            depth -= 1
+        elif depth == 0:
+            if token[0].upper() != "AND":
+                return set()
+            term = predicate[start:token.start()].strip()
+            match = re.fullmatch(r"([A-Za-z_]\w*)\._workspace_id\s*=\s*\$workspace_id", term)
+            if match:
+                guards.add(match[1])
+            start = token.end()
+    return guards
+
+
+_RUNTIME_PATTERN_RE = re.compile(r"\([^()]*\)|-\s*\[[^\]]*\]\s*-")
+_NESTED_PATTERN_RE = re.compile(
+    r"\)\s*<?-\s*(?:\[|-)|\b(?:EXISTS|COUNT|COLLECT)\s*\{", re.IGNORECASE,
+)
+
+
+def _check_runtime_match_scope(cypher: str) -> None:
+    """Require explicit scope on simple MATCH nodes and edges, even for count(*).
+
+    The runtime accepts flat MATCH / OPTIONAL MATCH patterns with inline scope
+    or direct WHERE conjuncts. Rebinding, unscoped anonymous hops and variable
+    paths are unsupported. These lexical checks cannot prove arbitrary Cypher
+    safe. Callers must authorize the graph and enforce access at the database.
+    """
+    stripped = _scope_check_text(cypher)
+    parts = re.split(r"\bRETURN\b", stripped, flags=re.IGNORECASE)
+    if len(parts) != 2 or _REBIND_CONSTRUCTS_RE.search(stripped):
+        raise WorkspaceScopeViolationError(cypher, "unsupported_workspace_shape")
+    clauses = re.split(r"\b(?:OPTIONAL\s+)?MATCH\b", parts[0], flags=re.IGNORECASE)
+    if (
+        clauses[0].strip() or len(clauses) < 2
+        or _NESTED_PATTERN_RE.search(parts[1]) or re.search(r"\bMATCH\b", parts[1], re.IGNORECASE)
+    ):
+        raise WorkspaceScopeViolationError(cypher, "unsupported_workspace_shape")
+    scoped: set[str] = set()
+    for clause in clauses[1:]:
+        pattern_text, *where = re.split(r"\bWHERE\b", clause, maxsplit=1, flags=re.IGNORECASE)
+        residual = _RUNTIME_PATTERN_RE.sub("", pattern_text).strip(" \t\r\n<>,")
+        if residual or "*" in pattern_text or (where and _NESTED_PATTERN_RE.search(where[0])):
+            raise WorkspaceScopeViolationError(cypher, "unsupported_workspace_shape")
+        guards = _direct_workspace_guards(where[0]) if where else set()
+        for pattern in _RUNTIME_PATTERN_RE.finditer(pattern_text):
+            body = pattern[0]
+            named = re.match(r"(?:\(|-\s*\[)\s*([A-Za-z_]\w*)", body)
+            alias = named[1] if named else None
+            inline = re.search(r"[{,]\s*_workspace_id\s*:\s*\$workspace_id\s*[,}]", body)
+            if not inline and alias not in scoped and alias not in guards:
+                raise WorkspaceScopeViolationError(cypher, "unscoped_pattern")
+            if alias:
+                scoped.add(alias)
+
+
+def prepare_read_parameters(
+    cypher: str, *, params: Optional[Dict[str, Any]], workspace_id: Optional[str],
+    enforce_workspace_filter: bool, runtime: bool = False,
+) -> Dict[str, Any]:
+    """Copy read parameters and check scope before dispatch.
+
+    Governed runtime reads require a trusted workspace outside the parameter
+    map. Direct SDK reads retain their existing parameter-only binding option.
+    """
+    merged = dict(params or {})
+    if workspace_id is not None:
+        merged.setdefault("workspace_id", workspace_id)
+    if enforce_workspace_filter:
+        enforce_read_workspace_scope(cypher)
+        bound = merged.get("workspace_id")
+        if not isinstance(bound, str) or not bound.strip() or (runtime and workspace_id is None):
+            raise WorkspaceScopeViolationError(cypher, "missing_workspace")
+        if workspace_id is not None and workspace_id != bound:
+            raise WorkspaceScopeViolationError(cypher, "workspace_mismatch")
+        if runtime:
+            _check_runtime_match_scope(cypher)
+    return merged
 
 
 class EnsureConstraintsError(RuntimeError):
@@ -949,16 +1035,10 @@ class Neo4jGraphStore(GraphStore):
         """
         if database != "neo4j":
             validate_database_name(database)
-        merged_params = dict(params or {})
-        if workspace_id is not None and "workspace_id" not in merged_params:
-            merged_params["workspace_id"] = workspace_id
-        if enforce_workspace_filter:
-            enforce_read_workspace_scope(cypher)
-            bound = merged_params.get("workspace_id")
-            if not isinstance(bound, str) or not bound.strip():
-                raise WorkspaceScopeViolationError(cypher, "missing_workspace")
-            if workspace_id is not None and workspace_id != bound:
-                raise WorkspaceScopeViolationError(cypher, "workspace_mismatch")
+        merged_params = prepare_read_parameters(
+            cypher, params=params, workspace_id=workspace_id,
+            enforce_workspace_filter=enforce_workspace_filter,
+        )
 
         from ..tracing import (
             capture_text,

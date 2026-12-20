@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field
 # OpenAI Agent SDK Imports (Local Shim)
 from agents import Agent, function_tool, RunContextWrapper
 
-from extraction.config import db_registry, graph_registry, validate_config
+from extraction.config import GraphTarget, db_registry, graph_registry, validate_config
 from runtime.agent_readiness import summarize_readiness
 from extraction.agents_runtime import get_agents_runtime
 from extraction.shared_memory import SharedMemory
@@ -66,6 +66,7 @@ from extraction.rule_api import (
 from runtime.public_memory_api import build_public_memory_router
 from extraction.debate import DebateOrchestrator
 from runtime.server_runtime import (
+    ScopedSemanticReader,
     ServerContext,
     batch_status_file_path,
     get_agent_factory_service,
@@ -123,6 +124,7 @@ from extraction.ontology_control_plane_api import (
 )
 from extraction.semantic_run_store import get_semantic_run, list_semantic_runs
 from seocho.query.query_proxy import QueryRequest as GraphQueryRequest
+from seocho.query.semantic_flow import SemanticAgentFlow
 
 logger = logging.getLogger(__name__)
 
@@ -340,28 +342,54 @@ def get_graphs_tool() -> str:
     return get_graphs_impl()
 
 
-def _tool_database(context: object, database: Optional[str]) -> Optional[str]:
-    if database is not None:
-        return database
-    if isinstance(context, ServerContext) and context.allowed_databases:
-        choices = set(context.allowed_databases)
-        return choices.pop() if len(choices) == 1 else None
-    return "neo4j"
+def _tool_target(
+    context: object, database: Optional[str], graph_id: Optional[str]
+) -> tuple[str, Optional[GraphTarget]]:
+    """Resolve both tools against the same request scope before spending budget."""
+    scope = context if isinstance(context, ServerContext) else None
+    allowed_graph_ids = scope.allowed_graph_ids if scope else None
+    if graph_id is not None:
+        if allowed_graph_ids is not None and graph_id not in allowed_graph_ids:
+            raise ValueError(f"Graph '{graph_id}' is outside the allowed graph scope.")
+        target = graph_registry.get_graph(graph_id)
+        if target is None:
+            raise ValueError(f"Invalid graph '{graph_id}'.")
+        if database is not None and target.database != database:
+            raise ValueError(f"Graph '{graph_id}' does not match database '{database}'.")
+        database = target.database
+    elif database is None:
+        choices = set(scope.allowed_databases) if scope and scope.allowed_databases else {"neo4j"}
+        if len(choices) != 1:
+            raise ValueError("Specify a database or graph_id from the allowed graph scope.")
+        database = choices.pop()
+    if scope and not scope.can_query_database(database):
+        raise ValueError(f"Database '{database}' is outside the allowed graph scope.")
+    if graph_id is None:
+        if allowed_graph_ids is None:
+            target = graph_registry.find_by_database(database)
+        else:
+            target = graph_registry.find_by_database(database, graph_ids=allowed_graph_ids)
+            if target is None:
+                raise ValueError(f"Database '{database}' is outside the allowed graph scope.")
+    return database, target
 
 
 @function_tool
-def execute_cypher_tool(context: RunContextWrapper, query: str, database: Optional[str] = None) -> str:
+def execute_cypher_tool(
+    context: RunContextWrapper, query: str, database: Optional[str] = None, graph_id: Optional[str] = None
+) -> str:
     """
     Executes a Cypher query against the specified database.
-    database: Use a database in the request's graph scope. Specify it when the request permits multiple databases.
+    Supply graph_id to select a graph when several targets share a database name.
+    Under workspace enforcement, use a simple MATCH and bind each node and
+    relationship with alias._workspace_id = $workspace_id.
     """
     server_context = getattr(context, "context", None)
-    database = _tool_database(server_context, database)
-    if database is None:
-        return "Specify a database from the allowed graph scope."
+    try:
+        database, target = _tool_target(server_context, database, graph_id)
+    except ValueError as exc:
+        return str(exc)
     if isinstance(server_context, ServerContext):
-        if not server_context.can_query_database(database):
-            return f"Database '{database}' is outside the allowed graph scope."
         if not server_context.consume_tool_budget():
             return "Tool budget exhausted for this request."
     workspace_id = (
@@ -369,13 +397,13 @@ def execute_cypher_tool(context: RunContextWrapper, query: str, database: Option
         if isinstance(server_context, ServerContext)
         else "default"
     )
-    target = graph_registry.find_by_database(database)
     ontology_profile = str(getattr(target, "vocabulary_profile", "") or "default")
     try:
         rows = query_proxy.query(
             GraphQueryRequest(
                 cypher=query,
                 database=database,
+                graph_id=getattr(target, "graph_id", None),
                 workspace_id=workspace_id,
                 ontology_profile=ontology_profile,
             )
@@ -398,16 +426,19 @@ def web_search_tool(query: str) -> str:
     return f"[Google] Latest news for: {query}"
 
 @function_tool
-def get_schema_tool(context: RunContextWrapper, database: Optional[str] = None) -> str:
+def get_schema_tool(
+    context: RunContextWrapper, database: Optional[str] = None, graph_id: Optional[str] = None
+) -> str:
     """
     Returns the current graph database schema (node labels, relationships, properties) to help generate correct Cypher queries.
     """
     server_context = getattr(context, "context", None)
-    database = _tool_database(server_context, database)
-    if database is None:
-        return "Specify a database from the allowed graph scope."
-    if isinstance(server_context, ServerContext) and not server_context.can_query_database(database):
-        return f"Database '{database}' is outside the allowed graph scope."
+    try:
+        database, target = _tool_target(server_context, database, graph_id)
+    except ValueError as exc:
+        return str(exc)
+    if target is not None and (graph_id is not None or getattr(server_context, "allowed_graph_ids", None)):
+        return get_schema_impl(database, graph_id=target.graph_id)
     return get_schema_impl(database)
 
 # --- Agents ---
@@ -444,7 +475,7 @@ agent_graph_dba = Agent(
     1. **Schema Check First**: NEVER guess the schema. Always use the provided schema information or retrieve it using `get_schema_tool(database=...)`.
     2. **Graph Selection**: You have access to multiple graph targets. Use `get_graphs_tool()` or `get_databases_tool()` to check availability.
        Check which graph/database is requested by the context.
-    3. **Execution & Retry**: Use `execute_cypher_tool(query, database=...)`.
+    3. **Execution & Retry**: Use `execute_cypher_tool(query, database=...)`. If multiple graphs share a database, provide the same graph_id to the schema and execution tools.
        - If the tool returns a syntax error, analyze the error, FIX the query, and RETRY immediately.
     4. **Ontology Compliance**: Use only labels and relationship types declared for the selected graph.
 
@@ -856,7 +887,10 @@ def _resolve_graph_scope(graph_ids: Optional[List[str]]) -> tuple[List[str], Lis
             # Raw ingest can provision a database before any public graph alias exists.
             # Accept the database name here and promote it to a default graph target so
             # router/debate paths can operate on the same runtime-created graph.
-            target = graph_registry.find_by_database(graph_id) or graph_registry.ensure_default_graph(graph_id)
+            try:
+                target = graph_registry.find_by_database(graph_id) or graph_registry.ensure_default_graph(graph_id)
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
         else:
             raise HTTPException(
                 status_code=400,
@@ -869,10 +903,44 @@ def _resolve_graph_scope(graph_ids: Optional[List[str]]) -> tuple[List[str], Lis
             )
         database = str(getattr(target, "database", "") or graph_id).strip()
         resolved_graph_id = str(getattr(target, "graph_id", "") or graph_id).strip()
-        valid_graph_ids.append(resolved_graph_id)
+        if resolved_graph_id not in valid_graph_ids:
+            valid_graph_ids.append(resolved_graph_id)
         if database and database not in databases:
             databases.append(database)
     return valid_graph_ids, databases
+
+
+def _semantic_flow_for_scope(
+    workspace_id: str, graph_ids: Optional[List[str]], databases: List[str]
+) -> Any:
+    """Semantic results are keyed by database, so each key needs a unique graph."""
+    if query_proxy.enforces_workspace_filter:
+        raise HTTPException(
+            status_code=400,
+            detail="Semantic retrieval requires unsupported full-text procedures under workspace enforcement. Use the graph tools through /run_agent.",
+        )
+    if graph_ids == databases and not any(
+        target.database in databases and target.graph_id not in graph_ids
+        for target in graph_registry.list_graphs()
+    ):
+        return semantic_agent_flow
+    try:
+        if graph_ids is None:
+            for database in databases:
+                graph_registry.find_by_database(database)
+            return semantic_agent_flow
+        targets = {}
+        for database in databases:
+            target = graph_registry.find_by_database(database, graph_ids=graph_ids)
+            if target is None:
+                raise ValueError(f"Database '{database}' is outside the allowed graph scope.")
+            targets[database] = target
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return SemanticAgentFlow(
+        ScopedSemanticReader(query_proxy, workspace_id, targets),
+        graph_targets=list(targets.values()),
+    )
 
 
 def _agent_factory_strategy() -> str:
@@ -929,11 +997,12 @@ def _ontology_context_middleware_status(
     *,
     workspace_id: str,
     databases: List[str],
+    graph_ids: List[str],
     active_context_hashes: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
     """Attach non-blocking ontology/database parity metadata to agent responses.
 
-    ``active_context_hashes`` is an optional ``{database: context_hash}`` map
+    ``active_context_hashes`` is an optional ``{graph_id: context_hash}`` map
     of the runtime's currently-loaded ontology hashes. Phase 1 plumbs the
     parameter; Phase 1.5 (bd: seocho-4nl) wires the loader that populates it.
     """
@@ -941,6 +1010,7 @@ def _ontology_context_middleware_status(
     return memory_service.ontology_context_mismatch(
         workspace_id=workspace_id,
         databases=databases or None,
+        graph_ids=graph_ids,
         active_context_hashes=active_context_hashes,
     )
 
@@ -1075,14 +1145,12 @@ async def _platform_run_debate(payload: Dict[str, Any]) -> DebateResponse:
 
 
 async def _platform_run_semantic(payload: Dict[str, Any]) -> SemanticAgentResponse:
-    databases = payload.get("databases")
-    if not databases and payload.get("graph_ids") is not None:
-        _, databases = _resolve_graph_scope(payload.get("graph_ids"))
     req = SemanticQueryRequest(
         query=payload["message"],
         user_id=payload["user_id"],
         workspace_id=payload["workspace_id"],
-        databases=databases,
+        graph_ids=payload.get("graph_ids"),
+        databases=payload.get("databases"),
         entity_overrides=payload.get("entity_overrides"),
         query_mode=payload.get("query_mode", DEFAULT_QUERY_MODE),
         reasoning_cycle=payload.get("reasoning_cycle"),
@@ -1271,12 +1339,13 @@ async def run_agent(request: QueryRequest):
             "databases": scoped_databases,
         }
     )
-    if request.graph_ids and not request.prefer_agentic_tools:
+    if request.graph_ids and not request.prefer_agentic_tools and not query_proxy.enforces_workspace_filter:
         if not scoped_databases:
             raise HTTPException(status_code=400, detail="No target databases available for graph scope.")
+        flow = _semantic_flow_for_scope(request.workspace_id, valid_graph_ids, scoped_databases)
         try:
             result = await asyncio.to_thread(
-                semantic_agent_flow.run,
+                flow.run,
                 question=request.query,
                 databases=scoped_databases,
                 entity_overrides={},
@@ -1303,6 +1372,7 @@ async def run_agent(request: QueryRequest):
             ontology_context_mismatch = _ontology_context_middleware_status(
                 workspace_id=request.workspace_id,
                 databases=scoped_databases,
+                graph_ids=valid_graph_ids,
             )
             return AgentResponse(
                 response=response_text,
@@ -1329,6 +1399,7 @@ async def run_agent(request: QueryRequest):
         last_query=request.query,
         shared_memory=SharedMemory(),
         allowed_databases=scoped_databases,
+        allowed_graph_ids=valid_graph_ids,
         max_turns=max(1, int(request.max_steps or 10)),
         tool_budget=max(1, int(request.tool_budget or 4)),
     )
@@ -1381,6 +1452,7 @@ async def run_agent(request: QueryRequest):
         ontology_context_mismatch = _ontology_context_middleware_status(
             workspace_id=request.workspace_id,
             databases=scoped_databases,
+            graph_ids=valid_graph_ids,
         )
         return AgentResponse(
             response=str(result.final_output),
@@ -1410,7 +1482,13 @@ async def run_agent_semantic(request: SemanticQueryRequest):
     except PermissionError as e:
         raise HTTPException(status_code=403, detail=str(e))
 
-    requested_dbs = request.databases or db_registry.list_databases()
+    graph_ids = None
+    if request.graph_ids is not None:
+        graph_ids, requested_dbs = _resolve_graph_scope(request.graph_ids)
+        if request.databases is not None and set(request.databases) != set(requested_dbs):
+            raise HTTPException(status_code=400, detail="Databases do not match the requested graph scope.")
+    else:
+        requested_dbs = db_registry.list_databases() if request.databases is None else request.databases
     valid_dbs = []
     for db_name in requested_dbs:
         if not db_registry.is_valid(db_name):
@@ -1422,6 +1500,7 @@ async def run_agent_semantic(request: SemanticQueryRequest):
 
     if not valid_dbs:
         raise HTTPException(status_code=400, detail="No target databases available.")
+    flow = _semantic_flow_for_scope(request.workspace_id, graph_ids, valid_dbs)
 
     overrides_by_entity: Dict[str, Dict[str, Any]] = {}
     for item in request.entity_overrides or []:
@@ -1449,6 +1528,7 @@ async def run_agent_semantic(request: SemanticQueryRequest):
             "workspace_id": request.workspace_id,
             "query": request.query[:200],
             "databases": valid_dbs,
+            "graph_ids": graph_ids,
             "query_mode": request.query_mode,
         },
         tags=["semantic-route-mode", f"query-mode:{request.query_mode}"],
@@ -1459,6 +1539,7 @@ async def run_agent_semantic(request: SemanticQueryRequest):
             "user_id": request.user_id,
             "workspace_id": request.workspace_id,
             "databases": valid_dbs,
+            "graph_ids": graph_ids,
             "query_mode": request.query_mode,
         }
     )
@@ -1467,9 +1548,10 @@ async def run_agent_semantic(request: SemanticQueryRequest):
         ontology_context_mismatch = memory_service.ontology_context_mismatch(
             workspace_id=request.workspace_id,
             databases=valid_dbs,
+            graph_ids=graph_ids,
         )
         result = await asyncio.to_thread(
-            semantic_agent_flow.run,
+            flow.run,
             question=request.query,
             databases=valid_dbs,
             entity_overrides=overrides_by_entity,
@@ -1605,9 +1687,10 @@ async def run_debate(request: QueryRequest):
         last_query=request.query,
         shared_memory=memory,
         allowed_databases=scoped_databases,
+        allowed_graph_ids=valid_graph_ids,
         max_turns=max(1, int(request.max_steps or 10)),
         tool_budget=max(1, int(request.tool_budget or 4)),
-        semantic_agent_flow=semantic_agent_flow,
+        semantic_agent_flow=None if query_proxy.enforces_workspace_filter else semantic_agent_flow,
         reasoning_cycle=dict(request.reasoning_cycle or {}),
     )
 
@@ -1618,9 +1701,12 @@ async def run_debate(request: QueryRequest):
     from runtime.ontology_registry import get_runtime_ontology_registry
 
     runtime_ontologies = get_runtime_ontology_registry()
-    runtime_active_hashes = runtime_ontologies.active_context_hashes(
-        workspace_id=request.workspace_id
-    )
+    runtime_active_hashes = {
+        graph_id: context.descriptor.context_hash
+        for graph_id, context in runtime_ontologies.ontology_contexts(
+            workspace_id=request.workspace_id
+        ).items()
+    }
 
     # Phase 4b.2: env-flagged factory selection. Default "direct" runs the
     # legacy inline registry lookup; "runtime_backed" wraps the module
@@ -1640,6 +1726,7 @@ async def run_debate(request: QueryRequest):
         ontology_context_mismatch = _ontology_context_middleware_status(
             workspace_id=request.workspace_id,
             databases=scoped_databases,
+            graph_ids=valid_graph_ids,
             active_context_hashes=runtime_active_hashes or None,
         )
         return DebateResponse(
@@ -1671,6 +1758,16 @@ async def run_debate(request: QueryRequest):
         supervisor=agent_supervisor,
         shared_memory=memory,
     )
+    # Full-text preflight and fallback use procedures outside the strict read subset.
+    if srv_context.semantic_agent_flow is None:
+        update_current_span(metadata={"semantic_preflight_skipped": "workspace_filter"})
+    else:
+        srv_context.semantic_flows_by_graph = {
+            graph_id: _semantic_flow_for_scope(
+                request.workspace_id, [graph_id], [agent.graph_database]
+            )
+            for graph_id, agent in all_agents.items()
+        }
 
     try:
         result = await orchestrator.run_debate(request.query, srv_context)
@@ -1680,6 +1777,7 @@ async def run_debate(request: QueryRequest):
         result["ontology_context_mismatch"] = _ontology_context_middleware_status(
             workspace_id=request.workspace_id,
             databases=scoped_databases,
+            graph_ids=valid_graph_ids,
             active_context_hashes=runtime_active_hashes or None,
         )
         result["trace_steps"] = _append_usage_trace_step(

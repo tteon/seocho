@@ -74,6 +74,11 @@ untracked. See [Agent Workflow](AGENT_WORKFLOW.md).
 
 ### Rust and Python coverage
 
+The `ci` extra includes the OpenTelemetry SDK. Basic CI runs the indexing
+metrics and histogram suites together in a separate pytest process. They use
+an in-memory reader. If both modules skip because the SDK is missing, pytest
+collects no tests and the gate fails. This check requires no live collector.
+
 Basic CI includes offline tests for memory contracts, workspace isolation,
 lifecycle leases, shared memory and the Python projection client. The separate
 Rust workflow runs on changes under `rust/`, its workflow file and the Python

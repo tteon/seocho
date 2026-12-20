@@ -13,6 +13,7 @@ from seocho.run_spec import RunSpecError, parse_run_spec
 
 def test_parse_select_block_populates_candidates():
     spec = parse_run_spec({
+        "graph": "bolt://localhost:7687",
         "ontology": {"select": {
             "candidates": {"lean": "fibo_minus.jsonld", "rich": "fibo_plus.jsonld"},
             "corpus_profile": "profile.json",
@@ -39,7 +40,10 @@ def test_parse_requires_path_or_select():
 
 
 def test_fixed_path_still_works():
-    spec = parse_run_spec({"ontology": "./schema.yaml", "documents": "./docs", "questions": ["q?"]})
+    spec = parse_run_spec({
+        "ontology": "./schema.yaml", "documents": "./docs", "questions": ["q?"],
+        "graph": "bolt://localhost:7687",
+    })
     assert spec.ontology_path == "./schema.yaml"
     assert not spec.guardrail_candidates
 
@@ -61,6 +65,7 @@ def test_resolve_guardrail_picks_for_entity_corpus(tmp_path):
     spec_yaml.write_text("x")  # just to anchor source_path
 
     spec = parse_run_spec({
+        "graph": "bolt://localhost:7687",
         "ontology": {"select": {"candidates": {"lean": "lean.jsonld", "rich": "rich.jsonld"},
                                 "corpus_profile": "profile.json"}},
         "documents": "./docs", "questions": ["q?"],
@@ -73,7 +78,10 @@ def test_resolve_guardrail_picks_for_entity_corpus(tmp_path):
 
 
 def test_resolve_guardrail_noop_when_path_fixed(tmp_path):
-    spec = parse_run_spec({"ontology": "./schema.yaml", "documents": "./docs", "questions": ["q?"]})
+    spec = parse_run_spec({
+        "ontology": "./schema.yaml", "documents": "./docs", "questions": ["q?"],
+        "graph": "bolt://localhost:7687",
+    })
     resolve_guardrail(spec)
     assert spec.ontology_path == "./schema.yaml"
     assert spec.selected_guardrail is None
@@ -81,6 +89,7 @@ def test_resolve_guardrail_noop_when_path_fixed(tmp_path):
 
 def test_parse_select_fibo_block():
     spec = parse_run_spec({
+        "graph": "bolt://localhost:7687",
         "ontology": {"select": {
             "fibo": {"catalog": "cat.json", "modules": ["BE", "FBC"], "bridge": "lexical"},
             "corpus_profile": "profile.json",
@@ -113,6 +122,7 @@ def test_resolve_guardrail_fibo_offline(tmp_path):
     (tmp_path / "run.yaml").write_text("x")
 
     spec = parse_run_spec({
+        "graph": "bolt://localhost:7687",
         "ontology": {"select": {"fibo": {"catalog": "cat.json", "modules": ["BE"], "bridge": "lexical"},
                                 "corpus_profile": "profile.json"}},
         "documents": "./docs", "questions": ["q?"],

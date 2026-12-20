@@ -49,6 +49,7 @@ def test_records_only_declared_bounded_attributes() -> None:
     assert meter.instruments["seocho.agent.request.duration"].calls == [
         ("record", 0.25, {"operation": "memory_answer", "outcome": "success"})
     ]
+    metrics.strict = True
     with pytest.raises(ValueError, match="unsupported attributes"):
         metrics.record(
             "seocho.agent.request.duration", 0.1, {"wallet_id": "secret"}
@@ -72,6 +73,7 @@ def test_memory_commit_phase_metric_has_only_bounded_operational_labels() -> Non
 
 def test_rejects_wrong_instrument_operation_and_unbounded_values() -> None:
     metrics = ProductionMetrics(Meter())
+    metrics.strict = True
     with pytest.raises(TypeError, match="not a histogram"):
         metrics.record("seocho.agent.request.count", 1)
     with pytest.raises(ValueError, match="exceeds 80"):
@@ -84,5 +86,13 @@ def test_rejects_wrong_instrument_operation_and_unbounded_values() -> None:
 def test_noop_registry_still_enforces_privacy_contract() -> None:
     metrics = ProductionMetrics()
     metrics.set("seocho.memory.sequence", 10)
+    metrics.strict = True
     with pytest.raises(ValueError, match="unsupported attributes"):
         metrics.set("seocho.memory.sequence", 10, {"workspace_id": "tenant"})
+
+
+def test_default_metrics_drop_unbounded_attributes_without_recording():
+    meter = Meter()
+    metrics = ProductionMetrics(meter)
+    metrics.record("seocho.agent.request.duration", 0.1, {"wallet_id": "secret"})
+    assert meter.instruments["seocho.agent.request.duration"].calls == []

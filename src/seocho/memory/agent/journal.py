@@ -31,6 +31,9 @@ class InMemoryJournal:
     def __init__(self) -> None:
         self._lock = RLock()
         self._log: dict[str, list[MemoryRevision]] = {}
+        # Share the log's revision objects. Only copies cross the journal boundary.
+        # Keep single-revision keys cheap. Allocate a list on the first update.
+        self._history: dict[str, dict[str, MemoryRevision | list[MemoryRevision]]] = {}
         self._writes: dict[tuple[str, str], MemoryRevision] = {}
         self._cursor: dict[str, int] = {}
         self._receipts: dict[tuple[str, str], AnswerReceipt] = {}
@@ -44,7 +47,10 @@ class InMemoryJournal:
             yield
 
     def history(self, ws: str, key: str) -> tuple[MemoryRevision, ...]:
-        return deepcopy(tuple(e for e in self._log.get(ws, []) if e.memory_id == key))
+        entries = self._history.get(ws, {}).get(key)
+        if entries is None:
+            return ()
+        return deepcopy(tuple(entries) if isinstance(entries, list) else (entries,))
 
     def append(
         self, ws: str, key: str, data: dict[str, Any], request: str
@@ -55,7 +61,10 @@ class InMemoryJournal:
                 raise ValueError("Request ID collision")
             return deepcopy(prior)
         log = self._log.setdefault(ws, [])
-        rev = len(self.history(ws, key)) + 1
+        history = self._history.setdefault(ws, {})
+        entries = history.get(key)
+        previous = entries[-1] if isinstance(entries, list) else entries
+        rev = previous.revision + 1 if previous is not None else 1
         ts = stamp(now())
         event = MemoryRevision(
             ws,
@@ -71,6 +80,12 @@ class InMemoryJournal:
             schema_version="ontology-agent.v1",
         )
         log.append(event)
+        if entries is None:
+            history[key] = event
+        elif isinstance(entries, list):
+            entries.append(event)
+        else:
+            history[key] = [entries, event]
         self._writes[ws, request] = event
         return deepcopy(event)
 

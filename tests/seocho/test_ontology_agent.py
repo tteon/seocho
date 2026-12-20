@@ -406,3 +406,34 @@ def test_invalid_focus_is_not_an_entity() -> None:
     a.note(ALICE, "A" * 300)
     assert a.ask(ALICE, "Who leads @focus?").status == "unsupported"
     assert a.ask(ALICE, "Who leads bad\x00name?").status == "unsupported"
+
+
+def test_journal_indexes_revisions_without_scanning_the_workspace() -> None:
+    class GuardedLog(list[Any]):
+        def __iter__(self) -> Any:
+            raise AssertionError("unexpected workspace scan")
+
+    journal = InMemoryJournal()
+    payload = dict(kind="fact", source="text", evidence=["한글"])
+    with journal.atomic("w"):
+        first = journal.append("w", "slot", payload, "one")
+        journal.append("w", "other", payload, "two")
+        journal._log["w"] = GuardedLog(journal._log["w"])
+        assert journal.history("w", "missing") == ()
+        assert journal.history("w", "slot") == (first,)
+        assert journal.append("w", "slot", payload, "one") == first
+        with pytest.raises(ValueError, match="collision"):
+            journal.append("w", "other", payload, "one")
+        last = journal.append("w", "slot", dict(kind="archive", source="text"), "three")
+        assert (last.revision, last.sequence, last.supersedes_revision) == (2, 3, 1)
+        assert journal.history("w", "slot") == (first, last)
+        journal.history("w", "slot")[0].payload["evidence"].append("mutation")
+        assert journal.history("w", "slot")[0] == first
+        third = journal.append("w", "slot", payload, "four")
+        assert (third.revision, third.supersedes_revision) == (3, 2)
+        assert journal.history("w", "slot") == (first, last, third)
+        rows = journal.pending("w", 10)
+        assert [e.sequence for e in rows] == [1, 2, 3, 4]
+    with journal.atomic("other"):
+        assert not journal.history("other", "slot")
+        assert journal.append("other", "slot", payload, "one").revision == 1

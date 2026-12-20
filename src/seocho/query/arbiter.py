@@ -13,8 +13,7 @@ observable route — the mechanism that would have caught the real-MD&A 0.00 cas
 (concept resolves but no Observation exists for that (cik,concept,period) →
 NARRATIVE/CLARIFY instead of an empty answer dressed as correct).
 
-v1: single finance ontology; `ontology_id` is reserved for v2 multi-ontology
-selection (same interface, non-breaking).
+The selected manifest determines which graph layout to probe.
 """
 
 from __future__ import annotations
@@ -24,7 +23,8 @@ from typing import Any, Callable, Dict, Optional, Sequence, Tuple
 
 from ..semantic_layer import ObservationSlots
 from ..semantic_layer.concepts import ConceptRegistry
-from ..semantic_layer.identity import EntityResolver
+from ..semantic_layer.compile import compile_domain_observation
+from ..semantic_layer.identity import EntityResolver, ExactEntityResolver
 from .ontology_grounding import ground
 
 # Route hints (the planner is the decider; these are signals).
@@ -68,7 +68,7 @@ class ArbiterHint:
 
 
 def make_graph_probe(graph_store: Any, database: str = "neo4j",
-                     workspace_id: str = "") -> Callable[[ObservationSlots], GraphProbe]:
+                     workspace_id: str = "", *, ontology_id: str = "finance") -> Callable[[ObservationSlots], GraphProbe]:
     """Build a probe_fn that reads DISTINCT period_keys for (cik, concept).
 
     One bounded, read-only query — no traversal beyond the entity's
@@ -79,20 +79,25 @@ def make_graph_probe(graph_store: Any, database: str = "neo4j",
         if not (slots.entity_cik and slots.concept_id):
             return GraphProbe(entity_has_concept=False)
         try:
-            rows = graph_store.query(
-                "MATCH (c:Company {cik: $cik})-[:HAS_OBSERVATION]->"
-                "(o:Observation {concept_id: $concept_id}) "
-                "WHERE ($ws = '' OR o.workspace_id = $ws) "
-                "RETURN collect(DISTINCT o.period_key) AS periods",
-                params={"cik": slots.entity_cik, "concept_id": slots.concept_id,
-                        "ws": workspace_id},
-                database=database,
-            )
+            if ontology_id == "finance":
+                query = ("MATCH (c:Company {cik: $cik})-[:HAS_OBSERVATION]->"
+                         "(o:Observation {concept_id: $concept_id}) "
+                         "WHERE ($ws = '' OR o.workspace_id = $ws) "
+                         "RETURN collect(DISTINCT o.period_key) AS periods")
+                params = {"cik": slots.entity_cik, "concept_id": slots.concept_id,
+                          "ws": workspace_id}
+            else:
+                query, params = compile_domain_observation(
+                    slots, workspace_id=workspace_id, ontology_id=ontology_id, probe=True,
+                )
+            scope = ({} if ontology_id == "finance" else
+                     {"workspace_id": workspace_id, "enforce_workspace_filter": True})
+            rows = graph_store.query(query, params=params, database=database, **scope)
         except Exception:
             return GraphProbe(entity_has_concept=False)
-        periods = tuple(rows[0]["periods"]) if rows and rows[0].get("periods") else ()
+        keys = rows[0].get("periods") if rows else None
+        periods = tuple(p for p in (keys or ()) if isinstance(p, str) and p.strip())
         return GraphProbe(entity_has_concept=bool(periods), available_periods=periods)
-
 
     return probe
 
@@ -165,7 +170,7 @@ class OntologyManifest:
     """A registered ontology's closed vocabulary + entity resolver."""
     ontology_id: str
     registry: ConceptRegistry
-    resolver: EntityResolver
+    resolver: EntityResolver | ExactEntityResolver
 
 
 @dataclass(frozen=True, slots=True)
@@ -195,6 +200,8 @@ def select_ontology(
     best_score = 0.0
     scores: Dict[str, float] = {}
     for m in manifests:
+        if not m.ontology_id.strip() or m.ontology_id in scores:
+            return ManifestMatch(None, None, 0.0, scores)
         if m.registry.resolve(metric_surface):
             score = 1.0
         else:
@@ -204,6 +211,8 @@ def select_ontology(
         scores[m.ontology_id] = round(score, 3)
         if score > best_score:
             best_score, best = score, m
+        elif score == best_score:
+            best = None
     if best is None or best_score < threshold:
         return ManifestMatch(None, None, round(best_score, 3), scores)
     return ManifestMatch(best.ontology_id, best, round(best_score, 3), scores)

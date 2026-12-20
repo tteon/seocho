@@ -15,11 +15,12 @@ resolution uses the optional bge `scorer`. No OpenAI.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, List, Optional
 
-from ..semantic_layer import ObservationSlots, default_registry, default_resolver
-from ..semantic_layer.compile import compile_observation_lookup
+from ..semantic_layer import ObservationSlots
+from ..semantic_layer.compile import compile_domain_observation, compile_observation_lookup
 from .arbiter import CLARIFY, STRUCTURED, ArbiterHint, arbitrate, make_graph_probe
 from .semantic_decompose import QuerySlots, decompose
 
@@ -42,6 +43,11 @@ def clarification_message(hint: Any) -> str:
     """
     missing = set(getattr(hint, "missing_slots", ()) or ())
     periods = getattr(hint, "available_periods", ()) or ()
+    if getattr(hint, "ontology_id", "finance") != "finance":
+        if "period" in missing or periods:
+            choices = ", ".join(sorted(periods))
+            return "Which period?" + (f" Available periods include {choices}." if choices else "")
+        return "Which entity and metric are you asking about?"
     if "period" in missing or (hint and hint.route == CLARIFY and periods):
         years = sorted({p.split(":")[1] for p in periods if p.count(":") >= 2})
         if years:
@@ -78,45 +84,72 @@ def semantic_answer(
     scorer: Any = None,
     manifests: Any = None,
 ) -> SemanticResult:
-    registry = registry or default_registry()
-    resolver = resolver or default_resolver()
+    """Use explicit manifests or a legacy finance registry and resolver pair."""
+    if not manifests and (registry is None or resolver is None):
+        return SemanticResult(route="NARRATIVE", slots=ObservationSlots(unresolved=("ontology",)))
     ontology_id = "finance"
 
     if manifests:
         # v2: pick WHICH ontology this question belongs to, then resolve within it
         from .arbiter import select_ontology
-        from .semantic_decompose import decompose_question, resolve_slots
+        from .semantic_decompose import decompose_question, resolve_domain_slots, resolve_slots
 
         qs = decompose_question(question, llm=llm)
         if qs is None:
             return SemanticResult(route="FAIL",
                                   slots=ObservationSlots(unresolved=("decompose_failed",)))
         match = select_ontology(qs.metric_surface, manifests, scorer=scorer)
-        if match.manifest is None:
+        if match.manifest is None or not match.ontology_id:
             return SemanticResult(route="NARRATIVE", query_slots=qs,
                                   slots=ObservationSlots(unresolved=("ontology",)))
         registry, resolver = match.manifest.registry, match.manifest.resolver
         ontology_id = match.ontology_id
-        slots = resolve_slots(qs, registry=registry, resolver=resolver, scorer=scorer)
+        if ontology_id == "finance":
+            slots = resolve_slots(qs, registry=registry, resolver=resolver, scorer=scorer)
+        else:
+            if not workspace_id.strip() or qs.intent != "metric_lookup" or qs.aggregation != "none":
+                return SemanticResult(route="NARRATIVE", query_slots=qs)
+            slots = resolve_domain_slots(qs, registry=registry, resolver=resolver)
     else:
         qs, slots = decompose(question, llm=llm, registry=registry,
                               resolver=resolver, scorer=scorer)
 
-    probe = make_graph_probe(graph_store, database=database, workspace_id=workspace_id)
+    probe = make_graph_probe(graph_store, database=database, workspace_id=workspace_id,
+                             ontology_id=ontology_id)
     hint = arbitrate(slots, probe_fn=probe, ontology_id=ontology_id)
 
     if hint.route != STRUCTURED:
         return SemanticResult(route=hint.route, slots=slots, query_slots=qs, hint=hint)
 
-    cypher, params = compile_observation_lookup(slots, workspace_id=workspace_id)
+    if ontology_id == "finance":
+        cypher, params = compile_observation_lookup(slots, workspace_id=workspace_id)
+    else:
+        cypher, params = compile_domain_observation(
+            slots, workspace_id=workspace_id, ontology_id=ontology_id, probe=False,
+        )
     try:
-        rows = graph_store.query(cypher, params=params, database=database) or []
+        scope = ({} if ontology_id == "finance" else
+                 {"workspace_id": workspace_id, "enforce_workspace_filter": True})
+        rows = graph_store.query(cypher, params=params, database=database, **scope) or []
     except Exception:
         rows = []
-    if not rows:
+    if not rows or (ontology_id != "finance" and not _unique_value(rows, slots)):
         # arbiter said STRUCTURED but execution was empty — do not fabricate;
         # let the caller fall through (route demoted to NARRATIVE).
         return SemanticResult(route="NARRATIVE", slots=slots, query_slots=qs, hint=hint)
 
-    return SemanticResult(route=STRUCTURED, answer=format_observation(rows[0]),
+    row = rows[0]
+    answer = (format_observation(row) if ontology_id == "finance"
+              else f"{row['value']} {row['unit']} ({row['period']})")
+    return SemanticResult(route=STRUCTURED, answer=answer,
                           rows=rows, slots=slots, query_slots=qs, hint=hint)
+
+
+def _unique_value(rows: List[dict], slots: ObservationSlots) -> bool:
+    if len(rows) != 1:
+        return False
+    row = rows[0]
+    value, unit = row.get("value"), row.get("unit")
+    return (type(value) in (int, float) and math.isfinite(value)
+            and isinstance(unit, str) and bool(unit.strip())
+            and row.get("period") in slots.period_keys)

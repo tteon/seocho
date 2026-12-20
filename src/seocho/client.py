@@ -224,6 +224,7 @@ class Seocho:
         extraction_prompt: Optional[Any] = None,  # seocho.query.PromptTemplate
         agent_config: Optional[Any] = None,  # seocho.agent_config.AgentConfig
         ontology_profile: str = "default",
+        observation_manifests: Optional[Sequence[Any]] = None,
         enforcement: Optional[str] = None,  # "strict" | "guided" | "open"
         # --- Operating-layer controls (local mode; explicit opt-in) ---
         max_inflight: int = 0,
@@ -257,6 +258,7 @@ class Seocho:
             vector_store: Optional vector store for hybrid search.
             extraction_prompt: Custom extraction prompt template.
             agent_config: Agent-level configuration (quality thresholds, reasoning defaults).
+            observation_manifests: Local observation vocabularies for the opt-in semantic layer.
             ontology_profile: Stable context profile name shared by indexing, query, and agent runs.
             enforcement: Ontology write-admission mode for the local indexing
                 pipeline: ``"strict"`` (closed validation, non-conforming
@@ -343,6 +345,9 @@ class Seocho:
         self._operating_layer: Optional[Any] = None
         self._local_mode = ontology is not None and graph_store is not None and llm is not None
 
+        if observation_manifests is not None and not self._local_mode:
+            raise ValueError("observation_manifests requires a local graph store, ontology and LLM")
+
         if self._local_mode:
             from .local_engine import _LocalEngine  # lazy: pulls in store backends
             self._engine = _LocalEngine(
@@ -354,6 +359,7 @@ class Seocho:
                 extraction_prompt=extraction_prompt,
                 agent_config=agent_config,
                 ontology_profile=self.ontology_profile,
+                observation_manifests=observation_manifests,
                 qualification_store_path=self.qualification_store_path,
                 qualification_store_backend=self.qualification_store_backend,
                 curation_design=self.curation_design,

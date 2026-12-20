@@ -848,9 +848,9 @@ class IndexingPipeline:
         from .observation_writer import (
             build_observations,
             ensure_observation_constraint,
-            semantic_layer_enabled,
+            finance_observations_enabled,
         )
-        if semantic_layer_enabled():
+        if finance_observations_enabled(self.ontology_profile):
             try:
                 from ..semantic_layer import default_registry, default_resolver
                 obs_nodes, obs_rels = build_observations(

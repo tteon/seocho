@@ -57,3 +57,31 @@ def compile_observation_lookup(
         "limit": limit,
     }
     return _OBSERVATION_LOOKUP, params
+
+
+_DOMAIN_MATCH = (
+    "MATCH (e:Entity {entity_key: $entity_key})-[r:HAS_OBSERVATION]->"
+    "(o:Observation {concept_id: $concept_id})\n"
+    "WHERE e._workspace_id = $workspace_id AND r._workspace_id = $workspace_id "
+    "AND o._workspace_id = $workspace_id\n"
+    "  AND e.ontology_id = $ontology_id AND r.ontology_id = $ontology_id "
+    "AND o.ontology_id = $ontology_id\n"
+    "  AND coalesce(e._superseded_by, '') = '' AND coalesce(r._superseded_by, '') = '' "
+    "AND coalesce(o._superseded_by, '') = ''\n"
+)
+
+
+def compile_domain_observation(
+    slots: ObservationSlots, *, workspace_id: str, ontology_id: str, probe: bool
+) -> Tuple[str, Dict[str, Any]]:
+    """Read the same scoped records for availability and a single exact value."""
+    if not workspace_id.strip() or not ontology_id.strip() or not slots.is_fully_resolved:
+        raise ValueError("Scoped, resolved observations are required")
+    params = dict(workspace_id=workspace_id, ontology_id=ontology_id,
+                  entity_key=slots.entity_cik, concept_id=slots.concept_id)
+    if probe:
+        return _DOMAIN_MATCH + "RETURN collect(DISTINCT o.period_key) AS periods", params
+    # A second row proves the key is ambiguous. Do not pick a winner.
+    query = (_DOMAIN_MATCH + "  AND o.period_key IN $period_keys\n"
+             "RETURN o.value_num AS value, o.unit AS unit, o.period_key AS period LIMIT 2")
+    return query, dict(params, period_keys=list(slots.period_keys))

@@ -61,6 +61,7 @@ class _LocalEngine:
         extraction_prompt: Optional[Any] = None,  # PromptTemplate
         agent_config: Optional[Any] = None,  # AgentConfig
         ontology_profile: str = "default",
+        observation_manifests: Optional[Sequence[Any]] = None,
         qualification_store_path: Optional[str] = None,
         qualification_store_backend: str = "sqlite",
         curation_design: Optional[Any] = None,
@@ -80,6 +81,7 @@ class _LocalEngine:
         self.agent_config: AgentConfig = agent_config or AgentConfig()
         self.extraction_prompt = extraction_prompt
         self.ontology_profile = str(ontology_profile or "default")
+        self._observation_manifests = tuple(observation_manifests or ())
         self.qualification_store_path = str(qualification_store_path or "").strip() or None
         self.qualification_store_backend = str(qualification_store_backend or "sqlite")
         self._curation_design = load_curation_design_spec(curation_design)
@@ -616,18 +618,34 @@ class _LocalEngine:
         # route is emitted as a tracing span for observability.
         self._last_semantic_route = None
         self._last_semantic_hint = None
-        if (os.environ.get("SEOCHO_SEMANTIC_LAYER", "").strip().lower()
-                in ("1", "true", "yes") and query_mode != "graph_cot"):
+        from .index.observation_writer import finance_observations_enabled, semantic_layer_enabled
+
+        manifests = self._observation_manifests
+        enabled = (semantic_layer_enabled() if manifests
+                   else finance_observations_enabled(self.ontology_profile))
+        if enabled and query_mode != "graph_cot" and ontology_override is None:
             try:
                 from .query.semantic_query import clarification_message, semantic_answer
 
+                if not manifests:
+                    from .query.arbiter import OntologyManifest
+                    from .semantic_layer import default_registry, default_resolver
+
+                    manifests = (OntologyManifest("finance", default_registry(), default_resolver()),)
                 sr = semantic_answer(
-                    question, llm=self.llm, graph_store=self.graph_store,
+                    question, llm=self.llm, graph_store=self.graph_store, manifests=manifests,
                     database=database, workspace_id=self.workspace_id,
                 )
                 self._last_semantic_route = sr.route
                 self._last_semantic_hint = sr.hint
                 self._log_semantic_route(question, sr)
+                if sr.answer is not None or sr.route == "CLARIFY":
+                    self._last_query_metadata = {
+                        "answer_source": "observation" if sr.answer is not None else "clarification",
+                        "query_mode": query_mode,
+                        "row_count": len(sr.rows),
+                        "semantic_context": {"route": sr.route, "ontology_id": sr.hint.ontology_id},
+                    }
                 if sr.answer is not None:                       # STRUCTURED hit
                     return sr.answer
                 if sr.route == "CLARIFY":                       # offer a clarification

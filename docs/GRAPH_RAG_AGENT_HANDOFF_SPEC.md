@@ -580,6 +580,60 @@ a new plan. Each edit starts at the saved definition. The returned
 `effective_plan` and the new rows separately. To retire a definition call `withdraw`
 and sync. Never reuse a result after its authorization expires.
 
+### Confirm a saved report before reuse
+
+A saved report can group by the buyer's region even when the next request
+asks about the seller. The totals could be identical. In an interactive host
+use a preview to show the role for each field and filter, then require a
+fresh selection. Keep the preview on the server. Do not infer approval from
+the report key or a model reply.
+
+```python
+from seocho.semantic_layer.sql_router import Budget, Confirmed
+from seocho.semantic_layer.verified_sql import Change, Plan
+
+required = ("year",)
+preview = router.preview(
+    scope, db, data, expected, previous=key, required_filters=required,
+    changes=(Change("year", 2024, 2025),),
+)
+# Display these pairs with the measure, unit, catalog version and review revision.
+groups = tuple(zip(preview.plan.fields, preview.field_roles, strict=True))
+filters = tuple(zip(preview.plan.filters, preview.filter_roles, strict=True))
+```
+
+For example, show **Revenue in USD, grouped by buyer region, year 2025,
+buyer segment small**. A local field has an empty role path. Offer a way
+to cancel or pick a different definition. Release the read transaction
+while waiting. After a deliberate choice, reconstruct the request from
+the user's selected controls. Use current access and a fresh snapshot.
+
+```python
+requested = Plan(
+    "v1", ("region",), (("year", 2025), ("segment", "small")), "revenue", "USD"
+)
+result = router.run(
+    scope, db, data, expected, required_filters=required,
+    confirmed=Confirmed(preview, requested), budget=Budget(memory_reads=3),
+)
+```
+
+The preview compiles with one receipt read and runs no report. The
+`confirmed_sql` route checks the live review before compilation, again
+after the grain guard just before dispatch, and after reading the result.
+The three reads require an explicit budget. The existing `previous` route
+continues to use two. Use a fresh `Usage` per operation. No model call is
+needed. The consumer, dataset, role paths, effective plan, output, edits,
+required filters and review must match. A changed binding or a lost grant
+ends the attempt. Request a new selection after a change.
+
+The review identifier covers the reviewed record and revision references.
+It is for correlation within the trusted host. It confers no authority.
+Keep the preview scoped to a single decision and discard it on completion,
+expiry or cancellation. The host handles expiry and replay protection.
+These are point-in-time checks. Revocation can race a check and a database
+operation. Enforce access to the underlying rows in the database.
+
 ### Model and execution limits
 
 The default budget disables models. To enable selection, pass a trusted

@@ -51,6 +51,7 @@ uv run ruff check --select E4,E7,E9,F,B,UP,SIM \
 
 uv run pytest \
   tests/seocho/test_retrieval_evidence.py \
+  tests/seocho/test_schema_retry.py \
   tests/seocho/test_execution_result_contract.py \
   tests/seocho/test_datahub_glossary_pull.py \
   extraction/tests/test_semantic_helper_compatibility.py \

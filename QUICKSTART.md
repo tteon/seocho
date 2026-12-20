@@ -193,3 +193,22 @@ Then open:
 | Learn the Python SDK | [docs/PYTHON_INTERFACE_QUICKSTART.md](docs/PYTHON_INTERFACE_QUICKSTART.md) |
 | Run the full platform | [docs/RUNTIME_DEPLOYMENT.md](docs/RUNTIME_DEPLOYMENT.md) |
 | See generated files and traces | [docs/FILES_AND_ARTIFACTS.md](docs/FILES_AND_ARTIFACTS.md) |
+
+## Choose the server graphs
+
+The standalone SDK accepts your ontology directly. For the agent server,
+the default registry exposes `kgnormal`. An omitted `graph_ids` selects
+registered graphs. An explicit empty list returns HTTP 400. A tool reading
+a schema or running Cypher must select a database in the resolved scope.
+
+Deployments that previously used both `kgnormal` and `kgfibo` can restore
+those aliases before starting the server from the repository root.
+
+```bash
+export SEOCHO_GRAPH_REGISTRY_FILE="$PWD/extraction/conf/graphs/finance.yaml"
+```
+
+For your own graph, copy [the default registry](extraction/conf/graphs/default.yaml)
+and set its graph ID, database and ontology ID. Point the same environment
+variable at your copy. Registering an alias does not provision a database,
+grant access or install a schema.

@@ -31,3 +31,19 @@ class TestValidateConfig:
             from ..config import validate_config
             with pytest.raises(MissingAPIKeyError):
                 validate_config()
+
+
+def test_finance_target_is_explicit(monkeypatch):
+    from pathlib import Path
+    from extraction import config
+
+    monkeypatch.delenv("SEOCHO_GRAPH_REGISTRY_FILE", raising=False)
+    for targets in (config._default_graph_targets(), config._load_graph_targets()):
+        assert [target.graph_id for target in targets] == ["kgnormal"]
+    registry = Path(config.__file__).parent / "conf" / "graphs" / "finance.yaml"
+    monkeypatch.setenv("SEOCHO_GRAPH_REGISTRY_FILE", str(registry))
+    dbs = config.DatabaseRegistry()
+    assert not dbs.is_valid("kgfibo")
+    graphs = config.GraphRegistry(dbs, config._load_graph_targets())
+    assert set(graphs.list_graph_ids()) == {"kgfibo", "kgnormal"}
+    assert dbs.is_valid("kgfibo")

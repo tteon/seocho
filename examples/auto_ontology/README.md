@@ -177,3 +177,40 @@ def open_report(caller, report_id):
 - See the [registry entry and failure rules](../../docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reuse-an-approved-report-after-import).
   A failed check requires review. Do not retry it via a different tool
   or silently change the role. Omit registration to disable the tool.
+
+## Diagnose missing tables offline
+
+A search can rank a table that only appears in an overflow note. A join
+route can name a table before its columns are available. To measure both
+events, keep a private list for one episode and copy the context after
+each successful catalogue retrieval. No plugin registration is needed.
+
+```python
+from seocho.eval.retrieval import Episode, Table, capture_catalog, coverage
+
+key = Episode("demo", "run-1", "case-1", "ordinary", 1)
+turns = []
+
+# In the evaluation harness after each retrieve call, using its log ordinal.
+turns.append(capture_catalog(
+    key, ordinal, database=ctx.database_name, shown=ctx.shown_tables,
+    seen=ctx.seen_tables.values(), candidates=ranked_tables,
+))
+
+# Only after generation, join the captures to offline annotations.
+required = frozenset({Table("shop", "sales", "orders"), Table("shop", "sales", "accounts")})
+result = coverage(key, turns, expected_calls=tool_log_count, accepted=[required])
+```
+
+Use one database per episode and lowercase schema and table names. Pass
+the ordered, scoped candidates as `Table` values or omit them if unavailable.
+Supply each valid alternative as a separate complete set. Count retrievals
+independently, including failures. Gaps, restarts, and incomplete scope give
+`unknown`. A logged zero gives `no_retrieval`. Start a fresh run on restart.
+
+`first_shown` and `first_full` are one-based retrieval numbers. When a
+required set never becomes visible, `outside_candidates` means every
+alternative lacked at least one table across all captured candidates and
+visible names. Otherwise `not_shown` leaves the cause open. Coverage alone
+cannot establish why a result was omitted or whether the SQL was correct.
+Keep the captures local because names and episode identifiers can be sensitive.

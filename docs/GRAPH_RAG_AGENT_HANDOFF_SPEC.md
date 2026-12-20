@@ -985,6 +985,31 @@ They leave existing loops unchanged. Run
 `uv run pytest -q tests/seocho/test_interactive_sql.py` for the offline
 state transitions and retrieval controls.
 
+### One optional SQL schema retry
+
+Use `seocho.semantic_layer.schema_retry.schema_retry` only after the host
+classifies a failed SQL preflight. Pass the full authorized ranking for
+one workspace, principal, database and catalog revision. Use unambiguous
+IDs. The first `shown` entries must match the delivered prefix and the
+first `hits` must be genuine text matches. Discard the ranking on change.
+
+The selective policy retries a missing table with the next lexical results.
+For a missing column it considers direct links if at least half the
+tables and two of the first four delivered tables have neighbors. A
+candidate needs links to two distinct seeds or one link and a text match.
+Ties preserve ranking order. The policy keeps all prior tables and adds
+up to six. The returned route is lexical when the selected set is unchanged.
+Use the lexical and graph policies for controlled comparisons.
+
+Pass a counter for the **entire** rendered retry prompt, including tools.
+Supply the remaining input budget after the first call. A stop returns
+no tables. The host must also enforce turn and output limits, record the
+attempt before dispatch, and check actual usage. Keep clarification and
+policy checks in force. A missing role, a user non-answer and a failed
+permission check are never schema errors. A ranked link grants no
+authority to run a query or store an approved role. Omit this helper to
+keep the original behavior. See `tests/seocho/test_schema_retry.py`.
+
 ### Request-local Cypher memo
 
 Only the connector's successful row arrays enter the graph tool memo.

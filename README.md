@@ -187,6 +187,8 @@ see [Text2Cypher](docs/QUERY_ARCHITECTURE.md#text2cypher-in-the-local-sdk).
 
 SEOCHO is **alpha**. DozerDB and the OpenAI Agents SDK are the baseline
 runtimes. The [Rust components](rust/crates/) are optional for these examples.
+For a reviewed sum across disjoint datasets, see the
+[Rust routing guide](docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#scoped-aggregate-routing).
 See the [architecture](docs/ARCHITECTURE.md) and [decision log](docs/decisions/DECISION_LOG.md)
 for implementation choices.
 

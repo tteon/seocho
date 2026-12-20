@@ -65,16 +65,32 @@ fn identifier(value: &str) -> bool {
 impl Binding {
     /// Existing parameterized query for a host that resolves coverage itself.
     pub fn compile(&self, request: &Selection) -> Result<Read, Refusal> {
-        self.render(request, false)
+        self.render(request, false, "$workspace_id")
     }
 
     /// A single statement that returns coverage alongside the aggregate.
     /// The consumer must check candidates, matched and valued before using total.
     pub fn compile_with_coverage(&self, request: &Selection) -> Result<Read, Refusal> {
-        self.render(request, true)
+        self.render(request, true, "$workspace_id")
     }
 
-    fn render(&self, request: &Selection, coverage: bool) -> Result<Read, Refusal> {
+    /// One independent coverage row per workspace in the host's $scopes list.
+    /// Requires Cypher variable scope clauses (Neo4j 5.23+).
+    pub fn compile_workspace_batch(&self, request: &Selection) -> Result<Read, Refusal> {
+        let mut read = self.render(request, true, "ws")?;
+        read.cypher = format!(
+            "UNWIND $scopes AS ws CALL (ws) {{ {} }} RETURN ws, candidates, matched, valued, total",
+            read.cypher
+        );
+        Ok(read)
+    }
+
+    fn render(
+        &self,
+        request: &Selection,
+        coverage: bool,
+        workspace: &str,
+    ) -> Result<Read, Refusal> {
         let filters = &self.required_filters;
         if [
             &self.definition_id,
@@ -127,12 +143,12 @@ impl Binding {
             conditions.push(format!("r.{key} = ${name}"));
             parameters.insert(name, value.clone());
         }
-        conditions.push("r._workspace_id = $workspace_id".to_owned());
+        conditions.push(format!("r._workspace_id = {workspace}"));
         for alias in ["a", "r", "b"] {
             conditions.push(format!("coalesce({alias}._superseded_by, '') = ''"));
         }
         let pattern = format!(
-            "(a:{} {{_workspace_id:$workspace_id}})-[r:{}]->(b:{} {{_workspace_id:$workspace_id}})",
+            "(a:{} {{_workspace_id:{workspace}}})-[r:{}]->(b:{} {{_workspace_id:{workspace}}})",
             self.source, self.relationship, self.target
         );
         let predicate = conditions.join(" AND ");
@@ -149,7 +165,7 @@ impl Binding {
             // Bound candidate collection before traversing. An empty optional
             // match still emits one row with a zero matched count.
             format!(
-                "MATCH (n:{label} {{_workspace_id:$workspace_id, name:$entity}}) WHERE coalesce(n._superseded_by, '') = '' \
+                "MATCH (n:{label} {{_workspace_id:{workspace}, name:$entity}}) WHERE coalesce(n._superseded_by, '') = '' \
                  WITH n LIMIT 2 \
                  WITH count(n) AS candidates, head(collect(n)) AS {anchor} \
                  OPTIONAL MATCH {pattern} WHERE candidates = 1 AND {predicate} \
@@ -190,6 +206,21 @@ mod tests {
                 ]),
             },
         )
+    }
+
+    #[test]
+    fn batch_preserves_scope_and_bound_values() {
+        let (binding, mut request) = example();
+        request.entity = "untrusted text".into();
+        let Ok(read) = binding.compile_workspace_batch(&request) else {
+            panic!("valid batch refused");
+        };
+        assert!(read.cypher.starts_with("UNWIND $scopes AS ws CALL (ws)"));
+        assert_eq!(read.cypher.matches("_workspace_id:ws").count(), 3);
+        assert!(read.cypher.contains("r._workspace_id = ws"));
+        assert!(!read.cypher.contains("$workspace_id"));
+        assert!(!read.cypher.contains(&request.entity));
+        assert_eq!(read.parameters["entity"], request.entity);
     }
 
     #[test]

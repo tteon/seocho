@@ -1630,6 +1630,7 @@ dependencies = [
 name = "seocho-graph"
 version = "0.1.0"
 dependencies = [
+ "futures-util",
  "neo4rs",
  "seocho-query",
  "serde_json",

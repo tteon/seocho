@@ -92,8 +92,9 @@ For server deployments see [graph selection and the optional FIBO profile](QUICK
 
 **Coming from Auto Ontology?** The optional examples run in your host
 application. Check which relationship paths survived an Ossie conversion
-or supply a reviewed metric to SEOCHO. Neither project automatically loads
-the other. The audit reports ambiguous paths and leaves the choice to you.
+or [offer a reviewed report by ID](examples/auto_ontology/README.md#offer-a-reviewed-report-by-id)
+on your own MCP server. Your application controls access and chooses each
+relationship. Both integrations are opt-in.
 
 ## See a correction take effect
 

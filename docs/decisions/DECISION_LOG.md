@@ -2,6 +2,9 @@
 
 ## 2026-12-20
 
+- [Proposed] [ADR-0249](ADR-0249-reviewed-import.md)
+  - verify each imported role and an existing report approval before a new read
+
 - [Proposed] [ADR-0248](ADR-0248-reviewed-inference.md)
   - verify a reviewed relationship with SQL and check competing paths offline
 

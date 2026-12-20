@@ -446,6 +446,73 @@ even if the value stays equal. Treat empty responses as a stop signal.
 Read the envelope status before retrying a stale projection. See the
 [client and isolated service](AGENT_MEMORY.md#using-the-client).
 
+## Infer a relationship and check alternatives
+
+Try `uv run --locked python examples/reviewed_inference.py` from this
+checkout. Ticket 5 belongs to a requester based in East. West handles
+the ticket. The [example](../examples/reviewed_inference.py) prints the
+requester's office, the path through person 14 and a counterexample to
+equating the two offices.
+
+### Answer a registered question
+
+1. Build a host-owned `semantic_layer.inference.Program` from verified
+   identities, directed single-column `Edge` definitions and named pairs
+   of relations. Check a current imported model against the reviewed
+   ontology, including cardinalities and endpoint types. Preserve the
+   original names if conversion loses them. See the
+   [import audit](#check-imported-ossie-roles-before-report-lookup).
+2. Use `program.resolve(relation).metric` as the metric ID in a
+   source-anchored `Binding`. Have another principal review the ontology
+   and questions. Configure `InferenceMetric` with that workspace,
+   dataset, source, vocabulary pin, approved routes and policy. The
+   service supplies the request. Never take these objects from an LLM.
+3. In the host snapshot callback, check model and row access, supply
+   the current program and a caller-scoped PostgreSQL read-only
+   repeatable-read or serializable transaction. Use one source covering
+   **all** projected IDs, including intermediate identities. Apply tenant
+   isolation, timeouts and least privilege in the host. SQLite supports
+   offline examples with a query-only transaction and primary-key checks.
+   PostgreSQL additionally checks validated foreign keys in `public`.
+4. The metric projects the anchor and one target ID per step, up to
+   seven steps. Table repetition, cycles, missing roles, broken chains,
+   ambiguous identities and incomplete proofs stop the answer. Query
+   failures propagate to the host. Unsupported lookups never retry a
+   different path. Only integer, text and canonical UUID keys are in scope.
+
+The path fingerprint covers the ordered role names, physical keys and
+typed identities. Reordering declarations and editing descriptions alone
+leave it unchanged. A changed join key can resolve under the same name.
+The approved metric will abstain until the host reviews the new binding.
+The vocabulary pin is a separate guard. Rebuild the adapter on a new pin.
+A verified report may also use `path.field(source)` with its matching
+current catalog. This helper alone grants no execution rights.
+
+Each supported answer carries a bounded proof with percent-encoded
+components. Replay rechecks the result on a fresh snapshot. The revision
+includes intermediate IDs, even if two paths end at the same value.
+Protect receipts like source data. This API provides current evidence,
+with no historical database snapshot or cross-system transaction.
+
+### Test a candidate offline
+
+Feed `semantic_layer.path_audit.find_alternatives` one authorized slice
+of directed `(source_id, role, target_id)` assertions. The role identifies
+the endpoint tables. Search includes longer paths. Scope facts to the
+same tenant, model and data revision first. A slice exceeding 4,096
+assertions, 4,096 traversals or the depth limit raises `Clarify`.
+Use `audit_paths` to compare two named paths to the same table.
+
+| Status | Reviewer action |
+|---|---|
+| `counterexample` | Keep the two roles separate. Inspect the diverging edges. |
+| `nonfunctional` | Check conflicting assertions before using this relationship. |
+| `unknown` | Check coverage or permissions. Missing evidence cannot establish equality. |
+| `agreement` | Record agreement for this entity only. Continue testing other entities. |
+
+Candidates, witnesses and intermediate IDs remain local to the authorized
+reviewer. No function automatically installs a rule or changes a stored fact.
+
 ## Reuse a reviewed SQL report
 
 Run `uv run python examples/verified_report.py`. A sales analyst defines

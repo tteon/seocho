@@ -44,6 +44,16 @@ export. `UNVERIFIED_FK` is expected without a database connection. The
 covers key checks, binding and invalidation. Use trusted local inputs.
 The JSON can expose private schema details.
 
+## Use a reviewed relationship
+
+A host can map verified single-key relationships from its current export
+to a [reviewed SQL path](../../docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#infer-a-relationship-and-check-alternatives).
+Check the physical keys and the direction of each named role before approval.
+The [offline helpdesk example](../reviewed_inference.py) shows how to bind
+one agent question and test a shortcut on a separate graph slice.
+AO continues to own import and export. The host supplies the mapping and
+access policy. Composite keys still require the report adapter.
+
 ## Connect one metric
 
 Use this path independently of the import audit. The [host example](metric_demo.py)

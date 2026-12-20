@@ -7,6 +7,7 @@ source even when importing only the embedded semantic model into AO.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Mapping
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from typing import Any
@@ -25,7 +26,7 @@ from ._ossie_projection import (
 )
 from .report_paths import Column, Lookup, resolve
 from .role_sql import Clarify, CompositeEdge
-from .verified_sql import Dataset, _Schema
+from .verified_sql import Dataset, Plan, Value, _Schema
 
 
 _FKS = """
@@ -103,23 +104,42 @@ class Finding:
     selected: tuple[str, ...] | None = None
 
     def check_hint(self, hints: tuple[Document, ...]) -> str:
-        """Compare one-column-per-hop AO hints. Never parse arbitrary SQL."""
+        """Compare consecutive AO key components. Never parse arbitrary SQL."""
         if self.selected is None:
             return self.status
         route = next(path for path in self.candidates if _names(path) == self.selected)
-        if len(route) != len(hints):
+        if len(hints) > sum(len(edge.pairs) for edge in route):
+            return "ROUTE_MISMATCH"
+        # A simple path cannot return to an earlier table. Group only adjacent
+        # components and never join dotted identifiers to infer a namespace.
+        groups: list[tuple[tuple[str, ...], set[tuple[str, str]]]] = []
+        for hint in hints:
+            if not isinstance(hint, Mapping):
+                return "INVALID_HINT"
+            if hint.get("trim", False) is not False or hint.get("method") is not None:
+                return "UNSUPPORTED_HINT"
+            names = tuple(
+                hint.get(f"{side}_{part}", "")
+                for side in ("source", "target")
+                for part in ("database", "schema", "table")
+            )
+            pair = hint.get("source_column", ""), hint.get("target_column", "")
+            if not all(isinstance(value, str) and value for value in (*names, *pair)):
+                return "INVALID_HINT"
+            if not groups or names != groups[-1][0]:
+                groups.append((names, set()))
+            if pair in groups[-1][1]:
+                return "ROUTE_MISMATCH"
+            groups[-1][1].add(pair)
+        if len(route) != len(groups):
             return "ROUTE_MISMATCH"
         partial = False
-        for edge, hint in zip(route, hints, strict=True):
-            for side, table in (("source", edge.source), ("target", edge.target)):
-                if table.split(".") != [
-                    hint.get(f"{side}_{part}")
-                    for part in ("database", "schema", "table")
-                ]:
-                    return "ROUTE_MISMATCH"
-            if (hint.get("source_column"), hint.get("target_column")) not in edge.pairs:
+        for edge, (tables, pairs) in zip(route, groups, strict=True):
+            if tables != (*edge.source.split("."), *edge.target.split(".")):
+                return "ROUTE_MISMATCH"
+            if not pairs.issubset(edge.pairs):
                 return "ROLE_MISMATCH"
-            partial |= len(edge.pairs) > 1
+            partial |= len(edge.pairs) != len(pairs)
         return "PARTIAL_COMPOSITE" if partial else "KEYS_MATCH"
 
 
@@ -283,6 +303,11 @@ class ImportAudit:
         self, data: Dataset, ref: Reference, binding: Binding | None = None
     ) -> Column:
         """Check against an independently approved report catalog before routing."""
+        return self._checked_column(data, ref, binding)[0]
+
+    def _checked_column(
+        self, data: Dataset, ref: Reference, binding: Binding | None
+    ) -> tuple[Column, Finding]:
         if (
             not self._post
             or not self._database
@@ -318,4 +343,92 @@ class ImportAudit:
             end.table.split(".")[-1], end.fields[ref.attribute], finding.selected
         )
         resolve(data, Lookup(data.catalog.version, (column,)))
-        return column
+        return column, finding
+
+
+@dataclass(frozen=True, repr=False)
+class ImportedColumn:
+    reference: Reference
+    binding: Binding | None = None
+    hints: tuple[Document, ...] = ()
+
+
+@dataclass(frozen=True)
+class HintCheck:
+    occurrence: str
+    status: str
+    path: tuple[str, ...]
+
+
+@dataclass(frozen=True, kw_only=True, repr=False)
+class ImportedReport:
+    """Host-owned snapshots and approvals. Hints are advisory and never executable."""
+
+    workspace_id: str
+    dataset_id: str
+    revision: str
+    source: Document
+    converted: Document
+    exported: Document
+    fields: tuple[ImportedColumn, ...]
+    filters: tuple[tuple[ImportedColumn, Value], ...] = ()
+    metric: str = ""
+    unit: str = ""
+
+    def plan(self, db: Any, data: Dataset) -> tuple[Plan, tuple[HintCheck, ...]]:
+        if (self.workspace_id, self.dataset_id, self.revision) != (
+            data.workspace_id,
+            data.dataset_id,
+            data.catalog.version,
+        ):
+            raise Clarify("import scope mismatch")
+        if (
+            (not self.fields and not self.filters)
+            or len(self.fields) > 8
+            or len(self.filters) > 8
+        ):
+            raise Clarify("invalid imported report shape")
+        items = (*self.fields, *(field for field, _ in self.filters))
+        if len({item.reference.occurrence for item in items}) != len(items):
+            raise Clarify("duplicate import occurrence")
+        audit = ImportAudit(
+            self.source,
+            self.converted,
+            workspace_id=self.workspace_id,
+            dataset_id=self.dataset_id,
+            revision=self.revision,
+            exported=self.exported,
+            db=db,
+        )
+        checks: list[HintCheck] = []
+
+        def checked(item: ImportedColumn) -> Column:
+            column, finding = audit._checked_column(data, item.reference, item.binding)
+            path = column.path or ()
+            status = (
+                finding.check_hint(item.hints)
+                if item.hints
+                else ("NO_HINT" if path else "LOCAL")
+            )
+            checks.append(HintCheck(item.reference.occurrence, status, path))
+            if item.binding is None:
+                if status not in {
+                    "LOCAL",
+                    "NO_HINT",
+                    "KEYS_MATCH",
+                    "PARTIAL_COMPOSITE",
+                }:
+                    raise Clarify(status)
+                # The imported route matched the approved keys. Also require
+                # discovery to be unambiguous in the independent host catalog.
+                return Column(column.table, column.name)
+            return column
+
+        lookup = Lookup(
+            self.revision,
+            tuple(checked(f) for f in self.fields),
+            tuple((checked(f), value) for f, value in self.filters),
+            self.metric,
+            self.unit,
+        )
+        return resolve(data, lookup), tuple(checks)

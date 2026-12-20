@@ -489,8 +489,12 @@ to plain discovery on failure.
   an unknown field, stale binding, exhausted search or missing evidence
   leaves `selected` unset. Search allows 4,096 edge checks and eight
   hops. Even a shorter route needs approval on a tie.
-- `Finding.check_hint` checks structured AO single-column hints. A
-  `PARTIAL_COMPOSITE` result means a hint omits part of a key.
+- `Finding.check_hint` checks structured, directed AO key pairs. Consecutive
+  components of one composite hop can appear in any order. A missing pair
+  yields `PARTIAL_COMPOSITE`. Duplicate components, changed endpoints and a
+  shorter route yield `ROUTE_MISMATCH`. Wrong key pairs yield `ROLE_MISMATCH`.
+  Malformed components and method or trim transformations are unsupported.
+  `KEYS_MATCH` describes only key identity.
 - `report_column` requires a matching post-import projection, a PostgreSQL
   snapshot in the public schema and exact approved field and edge keys.
   A grouped join lost to a parallel sibling requires an explicit pin,
@@ -503,6 +507,51 @@ to plain discovery on failure.
   the complete primary key and types. Facts still require a single
   primary key. SQLite rejects composite roles. No SQL from the source
   document is executed.
+
+#### Run the approved report with current import checks
+
+For a later request, the host can pass the original group pin and fresh,
+authorized documents to the router. Use the same transaction and output
+contract as above. Here the month is local to the fact and the host has
+approved the value and requires that filter. The host supplies one ordered
+sequence of AO hop dictionaries from a single suggested route per occurrence.
+Never concatenate alternative suggestions or send a SQL string.
+
+```python
+from seocho.semantic_layer.ossie_import import ImportedColumn, ImportedReport
+
+month = Reference("sales/filter/0", "orders", "orders", "fiscal_month")
+request = ImportedReport(
+    source=source, converted=converted, exported=exported,
+    workspace_id=data.workspace_id, dataset_id=data.dataset_id,
+    revision=data.catalog.version,
+    fields=(ImportedColumn(group, pin, tuple(ao_hops)),),
+    filters=((ImportedColumn(month), approved_month),),
+    metric="revenue", unit="USD",
+)
+report = router.run(
+    scope, db, data, expected, imported=request, required_filters=("fiscal_month",)
+)
+for check in report.hint_checks:
+    print(check.occurrence, check.status, check.path)
+```
+
+The `imported_sql` route rebuilds one audit, resolves each occurrence separately
+and runs the ordinary parameterized compiler with its grain and access checks.
+Use up to eight fields and eight equality filters, with at least one reference.
+A distinct occurrence ID is required even when grouping and filtering on the
+same column. Without a pin both catalogs must resolve uniquely. Conflicting
+hints require clarification. A partial composite can only use the complete
+verified key. A valid host pin and matching metadata allow the approved path
+to run despite a conflicting suggestion. No hint can override review flags,
+stale approvals, missing foreign keys or a missing required filter.
+
+The host must validate the requested metric, permitted filter values and
+evidence before constructing this object. Treat a model choice as a proposal.
+`Clarify` ends this attempt. Request clarification or a fresh review and
+never forward the failed input to a memory writer. The route performs no
+model call, memory write or result reuse. Existing routes return an empty
+`hint_checks` tuple.
 
 ### Publish and reuse
 

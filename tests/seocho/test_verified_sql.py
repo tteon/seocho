@@ -2,6 +2,7 @@
 
 import json
 import sqlite3
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from collections.abc import Iterator
 from dataclasses import replace
@@ -24,6 +25,7 @@ from seocho.semantic_layer.sql_handoff import DRAFT, REVIEW, RULE, Handoff, Revi
 from seocho.semantic_layer.sql_router import (
     Budget,
     Completion,
+    Confirmed,
     Menu,
     Router,
     Selector,
@@ -867,3 +869,185 @@ def test_primary_key_index_can_override_sqlite_join_collation() -> None:
                 replace(PLAN, filters=()),
                 OUTPUT,
             )
+
+
+CONFIRM_CAP = Budget(memory_reads=3)
+
+
+def test_preview_and_confirm_reviewed_edit(
+    db: sqlite3.Connection, dataset: Dataset, handoff: Handoff, key: str
+) -> None:
+    router = Router(
+        policy, handoff, Selector(len, lambda *_: pytest.fail("unexpected model"))
+    )
+    trace: list[str] = []
+    db.set_trace_callback(trace.append)
+    meter = Usage()
+    preview = router.preview(
+        READER,
+        db,
+        dataset,
+        OUTPUT,
+        previous=key,
+        changes=(Change("year", 2024, 2025),),
+        required_filters=("year",),
+        usage=meter,
+    )
+    assert preview.plan == NEXT
+    assert preview.field_roles == (("buyer",),)
+    assert preview.filter_roles == ((), ("buyer",))
+    assert preview.revision == handoff.records[key].revision
+    assert key not in repr(preview)
+    assert meter == Usage(memory_reads=1)
+    assert not any(s.startswith(("SELECT 1 FROM main.", "SELECT a1.")) for s in trace)
+    report = router.run(
+        READER,
+        db,
+        dataset,
+        OUTPUT,
+        confirmed=Confirmed(preview, NEXT),
+        required_filters=("year",),
+        budget=CONFIRM_CAP,
+    )
+    assert report.route == "confirmed_sql" and report.rows == (("east", 30),)
+    assert report.usage == Usage(memory_reads=3)
+    assert report.applied_changes == preview.changes
+    assert report.prior_receipt is not None
+
+
+def test_confirmation_must_match_current_intent_and_review(
+    db: sqlite3.Connection, dataset: Dataset, handoff: Handoff, key: str
+) -> None:
+    router = Router(policy, handoff)
+    preview = router.preview(READER, db, dataset, OUTPUT, previous=key)
+    trace: list[str] = []
+    db.set_trace_callback(trace.append)
+    for stale in (
+        replace(preview, field_roles=(("seller",),)),
+        replace(preview, filter_roles=((), ("seller",))),
+        replace(preview, review_id="older-review"),
+        replace(preview, revision=preview.revision + 1),
+        replace(preview, required_filters=("year",)),
+        replace(preview, plan=NEXT),
+    ):
+        with pytest.raises(Clarify):
+            router.run(
+                READER,
+                db,
+                dataset,
+                OUTPUT,
+                confirmed=Confirmed(stale, PLAN),
+                budget=CONFIRM_CAP,
+            )
+    for intent in (
+        NEXT,
+        replace(PLAN, fields=("seller_region",)),
+        replace(PLAN, unit="EUR"),
+    ):
+        with pytest.raises(Clarify):
+            router.run(
+                READER,
+                db,
+                dataset,
+                OUTPUT,
+                confirmed=Confirmed(preview, intent),
+                budget=CONFIRM_CAP,
+            )
+    selected = Confirmed(preview, PLAN)
+    for extra in (
+        {"previous": key},
+        {"plan": PLAN},
+        {"changes": (Change("year", 2024, 2025),)},
+    ):
+        with pytest.raises(Clarify):
+            router.run(
+                READER,
+                db,
+                dataset,
+                OUTPUT,
+                confirmed=selected,
+                budget=CONFIRM_CAP,
+                **extra,
+            )
+    with pytest.raises(Clarify):
+        router.run(READER, db, dataset, OUTPUT, confirmed=selected)
+    with pytest.raises(PermissionError):
+        router.run(CHECKER, db, dataset, OUTPUT, confirmed=selected, budget=CONFIRM_CAP)
+    with pytest.raises(Clarify):
+        router.preview(
+            READER,
+            db,
+            dataset,
+            OUTPUT,
+            previous=key,
+            changes=(Change("segment", "small", None),),
+            required_filters=("segment",),
+        )
+    wrong = replace(dataset.catalog.fields["region"], role=("seller",))
+    cat = replace(dataset.catalog, fields={**dataset.catalog.fields, "region": wrong})
+    with pytest.raises(Clarify):
+        router.run(
+            READER,
+            db,
+            replace(dataset, catalog=cat),
+            OUTPUT,
+            confirmed=selected,
+            budget=CONFIRM_CAP,
+        )
+    handoff.withdraw(CHECKER, key)
+    with pytest.raises(Clarify):
+        router.run(READER, db, dataset, OUTPUT, confirmed=selected, budget=CONFIRM_CAP)
+    assert not any(s.startswith(("SELECT 1 FROM main.", "SELECT a1.")) for s in trace)
+
+
+@pytest.mark.parametrize("stage", ["guard", "report"])
+@pytest.mark.parametrize("action", ["revoke", "policy"])
+def test_review_change_from_another_worker(
+    db: sqlite3.Connection,
+    dataset: Dataset,
+    handoff: Handoff,
+    key: str,
+    stage: str,
+    action: str,
+) -> None:
+    grant = policy(READER)
+    router = Router(lambda _: grant, handoff)
+    selected = Confirmed(
+        router.preview(READER, db, dataset, OUTPUT, previous=key), PLAN
+    )
+    trace: list[str] = []
+    marker = "SELECT 1 FROM main." if stage == "guard" else "SELECT a1."
+
+    def change() -> None:
+        nonlocal grant
+        if action == "revoke":
+            handoff.withdraw(CHECKER, key)
+        else:
+            grant = replace(grant, version="v2")
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+
+        def checkpoint(sql: str) -> None:
+            trace.append(sql)
+            if sql.startswith(marker):
+                pool.submit(change).result(timeout=5)
+
+        db.set_trace_callback(checkpoint)
+        meter = Usage()
+        with pytest.raises(Clarify if action == "revoke" else PermissionError):
+            router.run(
+                READER,
+                db,
+                dataset,
+                OUTPUT,
+                confirmed=selected,
+                budget=CONFIRM_CAP,
+                usage=meter,
+            )
+    assert any(s.startswith(marker) for s in trace)
+    assert any(s.startswith("SELECT a1.") for s in trace) == (stage == "report")
+    assert meter == Usage(memory_reads=2 if stage == "guard" else 3)
+    if action == "revoke":
+        assert key not in handoff.records
+    else:
+        assert grant.version == "v2"

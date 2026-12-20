@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
 from dataclasses import asdict, dataclass, replace
 from decimal import Decimal
@@ -286,7 +287,11 @@ def compile_plan(db: Any, data: Dataset, plan: Plan, expected: Output) -> Bound:
 
 
 def _execute(
-    db: Any, bound: Bound, *, limit: int = 100
+    db: Any,
+    bound: Bound,
+    *,
+    limit: int = 100,
+    before_select: Callable[[], None] | None = None,
 ) -> tuple[tuple[Value, ...], ...]:
     """Only for compiler output on the same transaction. Never accept wire SQL."""
     if type(limit) is not int or not 1 <= limit <= 1000:
@@ -296,6 +301,8 @@ def _execute(
         cursor.execute(bound.guard)
         if cursor.fetchone():
             raise Clarify("invalid grain or measure")
+        if before_select is not None:
+            before_select()
         cursor.execute(bound.sql + " LIMIT " + str(limit + 1), bound.args)
         check_projection(
             tuple(d[0] for d in cursor.description), tuple(k for k, _ in bound.output)

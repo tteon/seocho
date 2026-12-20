@@ -1,5 +1,10 @@
 # Decision Log
 
+## 2026-12-20
+
+- [Proposed] [ADR-0247](ADR-0247-scoped-aggregate-routing.md)
+  - select one approved graph replica per required partition and withhold incomplete sums
+
 ## 2026-12-19
 
 - [Proposed] [ADR-0246](ADR-0246-ossie-import.md)

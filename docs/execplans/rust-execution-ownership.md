@@ -10,6 +10,7 @@ A worker should read an authorized result several times without changing its mea
 ## Progress
 
 
+- [x] (2026-12-20) Route scoped sums and edge counts across reviewed partitions. Verify sums on local Bolt.
 - [x] Inventory the main checkout at eeb62a8 and identify the existing lifecycle authority.
 - [x] Implement immutable local views and sealed Linux shared views. Exercise rotation and four reader processes.
 - [x] Port candidate ranking and a typed one-hop graph compiler. Multi-hop planning remains open.
@@ -20,6 +21,8 @@ A worker should read an authorized result several times without changing its mea
 
 
 ## Surprises & Discoveries
+
+On the first live run a missing workspace followed by another read produced an unexpected Bolt result. Drain each bounded stream before interpreting coverage. With the corrected reader, all 18 synthetic layout, size and scheduling combinations gave the expected sum. Each also withheld the answer for a missing workspace and a revoked grant. See [the test procedure](../GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reproduce-the-live-routing-test). These checks do not measure throughput.
 
 
 The SDK alone has 316 Python files at the baseline. A native extension alone cannot deliver an independent runtime. The lifecycle crate already supplies revision observations. A safe sealed-file mapping API permits the workspace to retain its unsafe-code prohibition.
@@ -44,6 +47,9 @@ Start in rust/crates/seocho-evidence/src/lib.rs. A revision is a current read of
 
 
 ## Plan of Work
+
+
+For scoped reporting, keep one immutable manifest in the host. A shard is a disjoint set of facts with one or more equivalent copies. Map each approved shard to its workspace and one authorized pool. Implement the router in rust/crates/seocho-graph, keep the scoped predicates in seocho-query and require exact coverage when merging. Measure the cost of queueing separately from query time before tuning any budget. A stale policy, expired budget or missing observation must suppress the total.
 
 
 Port one owner at a time from src/seocho, runtime and extraction. Use the existing Python behavior as a comparison until the equivalent Rust executable passes a recorded workload. Match request identity, answer content, row multiplicity, missing evidence, traces and denied actions. Every remaining Python entry point must be classified as a binding, replaced implementation, external dependency or explicit unsupported gap. Keep aliases, typed parameters, graph direction and workspace tests from the query suite. Do not promote an implementation that silently chooses another planner.

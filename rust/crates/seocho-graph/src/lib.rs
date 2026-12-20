@@ -1,6 +1,8 @@
 //! Scoped integer aggregates over an existing neo4rs pool.
 //! Hosts authenticate the caller, resolve a unique entity, pin the definition
 //! and pass a read-only connection for the correct database.
+pub mod routing;
+
 use neo4rs::{query, Graph, Query};
 use seocho_query::cypher::{Binding, Refusal, Selection};
 use std::time::Duration;
@@ -28,6 +30,12 @@ fn check_coverage(candidates: i64, matched: i64, valued: i64) -> Result<(), Erro
         (1, n, v) if n > 0 && v == n => Ok(()),
         _ => Err(Error::UnexpectedResult),
     }
+}
+
+fn decode(row: &neo4rs::Row) -> Result<i64, Error> {
+    let get = |key| row.get::<i64>(key).map_err(|_| Error::UnexpectedResult);
+    check_coverage(get("candidates")?, get("matched")?, get("valued")?)?;
+    get("total")
 }
 
 /// The only constructor compiles a selection. Text authored by a user or
@@ -66,9 +74,7 @@ impl Aggregate {
                 .await
                 .map_err(|_| Error::Database)?
                 .ok_or(Error::UnexpectedResult)?;
-            let get = |key| row.get::<i64>(key).map_err(|_| Error::UnexpectedResult);
-            check_coverage(get("candidates")?, get("matched")?, get("valued")?)?;
-            let total = get("total")?;
+            let total = decode(&row)?;
             if stream.next().await.map_err(|_| Error::Database)?.is_some() {
                 return Err(Error::UnexpectedResult);
             }

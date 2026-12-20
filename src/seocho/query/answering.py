@@ -175,13 +175,33 @@ class QueryAnswerSynthesizer:
         metric_label = self._humanize_metric_label(intent_data)
         company = selected_rows[0].get("company", "") or str(intent_data.get("anchor_entity", "")).strip()
 
+        periods = {
+            re.sub(r"(?:19|20)\d{2}", "", row["period"].upper()).strip()
+            for row in selected_rows
+        }
+        if len(periods) > 1:
+            return f"I cannot compare {metric_label} across different reporting periods."
+        units = {row["unit"] for row in selected_rows}
+        for row in selected_rows:
+            alternatives = {
+                (item["unit"], item["value"], item["period"])
+                for item in rows
+                if item["company"] == row["company"] and item["year"] == row["year"]
+                and item["metric_name"] == row["metric_name"]
+            }
+            if len(alternatives) > 1 or row["unit"] is None:
+                return f"I found conflicting units, periods or values for {metric_label} in {row['year']}."
+        if len(units) > 1:
+            return f"I cannot compare {metric_label} across different or missing units."
+        unit = selected_rows[0]["unit"]
+
         if self._prefers_comparison_answer(question, years):
             target_years = self._ordered_years(years)
             by_year = {row["year"]: row for row in selected_rows if row.get("year")}
             ordered_rows = [by_year[y] for y in sorted(by_year)]
             if len(ordered_rows) >= 2:
                 series = ", ".join(
-                    f"{self._row_display(r, metric_label)} in {r['year']}"
+                    f"{self._row_display(r)} in {r['year']}"
                     for r in ordered_rows
                 )
                 return f"For {company}, {metric_label} was {series}."
@@ -221,13 +241,13 @@ class QueryAnswerSynthesizer:
             if direction == "was flat":
                 return (
                     f"For {company}, {metric_label} was flat from {start_year} to {end_year} "
-                    f"at {self._format_metric_value(metric_label, end_row['value'])}."
+                    f"at {self._row_display(end_row)}."
                 )
             return (
-                f"For {company}, {metric_label} {direction} by {self._format_metric_delta(metric_label, abs(delta))} "
+                f"For {company}, {metric_label} {direction} by {self._format_metric_delta(unit, abs(delta))} "
                 f"from {start_year} to {end_year}, calculated as "
-                f"{self._format_metric_value(metric_label, end_row['value'])} minus "
-                f"{self._format_metric_value(metric_label, start_row['value'])}."
+                f"{self._row_display(end_row)} minus "
+                f"{self._row_display(start_row)}."
             )
 
         if len(years) >= 2:
@@ -236,29 +256,22 @@ class QueryAnswerSynthesizer:
             ordered_rows = [by_year[y] for y in sorted(by_year)]
             if len(ordered_rows) >= 2:
                 series = ", ".join(
-                    f"{self._row_display(r, metric_label)} in {r['year']}"
+                    f"{self._row_display(r)} in {r['year']}"
                     for r in ordered_rows
                 )
                 return f"For {company}, {metric_label} was {series}."
 
-        direct_answer = self._direct_answer(
-            question,
-            supporting_fact,
-            priority_terms=intent_data.get("metric_aliases", ()),
-        )
-        if direct_answer:
-            return self._normalize_relative_year_references(direct_answer, years)
 
         best_row = selected_rows[-1]
         year_suffix = f" in {best_row['year']}" if best_row.get("year") else ""
-        if "shareholder return" in metric_label.lower():
+        if unit == "%" and "shareholder return" in metric_label.lower():
             return (
                 f"For {company}, total shareholder return including dividends was approximately "
                 f"{self._format_financial_number(best_row['value'])}%{year_suffix}."
             )
         return (
             f"For {company}, {metric_label} was "
-            f"{self._format_metric_value(metric_label, best_row['value'])}{year_suffix}."
+            f"{self._row_display(best_row)}{year_suffix}."
         )
 
     def _supports_verified_financial_answer(
@@ -385,7 +398,7 @@ class QueryAnswerSynthesizer:
 
     def _normalize_financial_rows(self, records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
-        seen: set[tuple[str, str, float, str]] = set()
+        seen: set[tuple] = set()
         for record in records:
             metric_name = str(self._record_value(record, "metric_name", 1)).strip()
             raw_value = self._record_value(record, "value", 3)
@@ -400,7 +413,9 @@ class QueryAnswerSynthesizer:
                 metric_name,
                 company,
             )
-            key = (company, year, value, metric_name)
+            unit = self._metric_unit(record, str(raw_value))
+            period = str(self._record_value(record, "period", 8) or "").strip()
+            key = (company, year, value, metric_name, unit, period)
             if key in seen:
                 continue
             seen.add(key)
@@ -409,6 +424,8 @@ class QueryAnswerSynthesizer:
                     "company": company,
                     "metric_name": metric_name,
                     "year": year,
+                    "unit": unit,
+                    "period": period,
                     "value": value,  # numeric magnitude (selection/delta math)
                     # original string ("$383.3 billion") — echoed in the answer so
                     # the figure matches the gold token-for-token instead of being
@@ -420,13 +437,24 @@ class QueryAnswerSynthesizer:
             )
         return rows
 
-    def _row_display(self, row: Dict[str, Any], metric_label: str) -> str:
-        """Prefer the original extracted value string for display; fall back to
-        formatting the numeric magnitude."""
+    def _metric_unit(self, record: Dict[str, Any], raw: str) -> Optional[str]:
+        """Empty means unreported. None means contradictory evidence."""
+        declared = str(self._record_value(record, "unit", 6) or "").strip()
+        currency = str(self._record_value(record, "currency", 7) or "").strip()
+        symbols = {"$": "USD", "€": "EUR", "£": "GBP", "percent": "%", "percentage": "%"}
+        units = {
+            symbols.get(token.lower(), token.upper() if token.lower() in {"usd", "eur", "gbp"} else token)
+            for token in [declared, currency, *re.findall(r"[$€£%]|\b(?:USD|EUR|GBP|percent)\b", raw, re.I)]
+            if token and token.lower() != "currency"
+        }
+        return next(iter(units), "") if len(units) <= 1 else None
+
+    def _row_display(self, row: Dict[str, Any]) -> str:
+        """Preserve explicitly formatted values without guessing a unit from the label."""
         disp = str(row.get("value_display", "")).strip()
-        if disp and re.fullmatch(r"-?\d+(?:\.\d+)?", disp.replace(",", "")):
-            return self._format_metric_value(metric_label, row.get("value"))
-        return disp or self._format_metric_value(metric_label, row.get("value"))
+        if disp and re.search(r"[$€£%]|\b(?:USD|EUR|GBP|percent)\b", disp, re.I):
+            return disp
+        return self._format_metric_value(row["unit"], row["value"])
 
     def _normalize_relationship_rows(self, records: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
         rows: List[Dict[str, Any]] = []
@@ -593,8 +621,15 @@ class QueryAnswerSynthesizer:
         scope_tokens = [str(token).lower() for token in intent_data.get("metric_scope_tokens", [])]
 
         grouped: Dict[str, List[Dict[str, Any]]] = {}
+        metric_name = str(intent_data.get("metric_name", "")).strip().lower()
+        terms = [term for term in [metric_name, *metric_aliases] if term]
         for row in rows:
+            metric = str(row["metric_name"]).lower()
+            if terms and not any(re.search(rf"\b{re.escape(alias)}\b", metric) for alias in terms):
+                continue
             grouped.setdefault(row.get("company", ""), []).append(row)
+        if not grouped:
+            return []
 
         best_company = ""
         best_score = -1
@@ -742,49 +777,17 @@ class QueryAnswerSynthesizer:
     def _format_financial_number(self, value: float) -> str:
         return f"{value:,.1f}".rstrip("0").rstrip(".")
 
-    def _format_metric_value(self, metric_label: str, value: float) -> str:
-        formatted = self._format_financial_number(value)
-        lower = metric_label.lower()
-        if any(token in lower for token in ("margin", "ratio", "return", "yield")):
-            return f"{formatted}%"
-        if any(
-            token in lower
-            for token in (
-                "revenue",
-                "income",
-                "expense",
-                "cost",
-                "assets",
-                "liabilities",
-                "cash flow",
-                "price",
-                "shareholder",
-            )
-        ):
+    def _format_metric_value(self, unit: str, value: float) -> str:
+        if unit == "%":
+            return f"{self._format_financial_number(value)}%"
+        if unit == "USD":
             return f"${self._format_large_number(value)}"
-        return formatted
+        return f"{self._format_financial_number(value)} {unit}".strip()
 
-    def _format_metric_delta(self, metric_label: str, value: float) -> str:
-        lower = metric_label.lower()
-        formatted = self._format_financial_number(value)
-        if any(token in lower for token in ("margin", "ratio", "return", "yield")):
-            return f"{formatted} percentage points"
-        if any(
-            token in lower
-            for token in (
-                "revenue",
-                "income",
-                "expense",
-                "cost",
-                "assets",
-                "liabilities",
-                "cash flow",
-                "price",
-                "shareholder",
-            )
-        ):
-            return f"${self._format_large_number(value)}"
-        return formatted
+    def _format_metric_delta(self, unit: str, value: float) -> str:
+        if unit == "%":
+            return f"{self._format_financial_number(value)} percentage points"
+        return self._format_metric_value(unit, value)
 
     def _format_large_number(self, value: float) -> str:
         absolute = abs(value)

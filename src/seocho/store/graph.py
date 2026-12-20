@@ -954,6 +954,11 @@ class Neo4jGraphStore(GraphStore):
             merged_params["workspace_id"] = workspace_id
         if enforce_workspace_filter:
             enforce_read_workspace_scope(cypher)
+            bound = merged_params.get("workspace_id")
+            if not isinstance(bound, str) or not bound.strip():
+                raise WorkspaceScopeViolationError(cypher, "missing_workspace")
+            if workspace_id is not None and workspace_id != bound:
+                raise WorkspaceScopeViolationError(cypher, "workspace_mismatch")
 
         from ..tracing import (
             capture_text,

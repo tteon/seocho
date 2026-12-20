@@ -120,7 +120,7 @@ def test_builder_financial_metric_query_uses_workspace_and_rel_candidates() -> N
     assert "anchor_labels" in params and "Company" in params["anchor_labels"]
     assert params["workspace_id"] == "finance_benchmark_test"
     assert "metric_scope_tokens" in params  # carried for soft ranking, not as a WHERE filter
-    assert "coalesce(c._workspace_id, '') = $workspace_id" in cypher
+    assert "c._workspace_id = $workspace_id" in cypher
 
 
 def test_builder_relationship_lookup_returns_target_properties_and_supporting_fact() -> None:
@@ -722,6 +722,7 @@ def test_financial_delta_answer_humanizes_large_currency_values() -> None:
                 "col_2": "2022",
                 "col_3": "66700000000",
                 "col_4": "REPORTED",
+                "col_6": "USD",
             },
             {
                 "col_0": "JPMorgan Chase & Co.",
@@ -729,6 +730,7 @@ def test_financial_delta_answer_humanizes_large_currency_values() -> None:
                 "col_2": "2023",
                 "col_3": "87100000000",
                 "col_4": "REPORTED",
+                "col_6": "USD",
             },
         ],
         {
@@ -744,3 +746,33 @@ def test_financial_delta_answer_humanizes_large_currency_values() -> None:
     assert "$87.1 billion" in answer
     assert "$66.7 billion" in answer
     assert "$20.4 billion" in answer
+
+
+def test_metric_units_conflicts_and_reverse_period_order():
+    synth = QueryAnswerSynthesizer(query_strategy=None, llm=None)
+    intent = dict(intent="financial_metric_delta", metric_name="revenue", metric_aliases=["revenue"],
+                  anchor_entity="North", years=["2023", "2022"])
+    rows = [dict(company="North", metric_name="Revenue", year=y, value=v)
+            for y, v in [("2022", 12), ("2023", 15)]]
+
+    def answer(*evidence):
+        return synth.build_deterministic_answer("Revenue change from 2023 to 2022?", evidence, intent)
+
+    assert "decreased by 3 from" in answer(*rows)
+    assert "3 EUR" in answer(*(dict(row, currency="EUR") for row in rows))
+    assert "3 percentage points" in answer(*(dict(row, unit="percent") for row in rows))
+    assert "cannot compare" in answer(dict(rows[0], unit="EUR"), dict(rows[1], unit="USD"))
+    assert "conflicting" in answer(*rows, dict(rows[0], currency="USD"))
+    assert "conflicting" in answer(*rows, dict(rows[0], value=42))
+    assert "conflicting" in answer(dict(rows[0], value="$12", currency="EUR"), rows[1])
+    assert answer(rows[0], dict(rows[1], metric_name="Reviews")) is None
+    assert "reporting periods" in answer(dict(rows[0], period="Q1 2022"), dict(rows[1], period="FY2023"))
+
+
+def test_finance_capability_does_not_override_other_tasks():
+    builder = CypherBuilder(_finance_ontology())
+    for term in ("book reviews", "employee turnover", "packages delivered"):
+        question = f"How did {term} change from 2022 to 2023?"
+        assert builder.normalize_intent(question, {"intent": "neighbors"})["intent"] == "neighbors"
+    question = "How did delivery costs change from 2022 to 2023?"
+    assert builder.normalize_intent(question, {"intent": "relationship_lookup"})["intent"] == "relationship_lookup"

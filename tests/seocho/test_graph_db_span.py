@@ -88,7 +88,8 @@ class _FakeDriver:
     def __init__(self, rows: List[Dict[str, Any]]) -> None:
         self._rows = rows
 
-    def session(self, database: Optional[str] = None) -> _FakeSession:
+    def session(self, database: Optional[str] = None, *, default_access_mode: str = "WRITE") -> _FakeSession:
+        self.access_mode = default_access_mode
         return _FakeSession(self._rows)
 
 
@@ -110,6 +111,7 @@ def test_query_emits_no_span_when_disabled() -> None:
     store = _store([{"x": 1}])
     # backend not enabled -> hot path untouched, rows still returned
     assert store.query("RETURN 1", database="neo4j") == [{"x": 1}]
+    assert store._driver.access_mode == "READ"
     assert rec.spans == []
 
 

@@ -8,6 +8,8 @@ every MERGE/MATCH and that `ws=workspace_id` is bound.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from seocho.store.graph import Neo4jGraphStore
 
 
@@ -19,6 +21,11 @@ class _Rec:
         self.calls.append((query, params))
 
         class _R:
+            def consume(self_inner):
+                return SimpleNamespace(counters=SimpleNamespace(
+                    nodes_created=0, relationships_created=0,
+                ))
+
             def single(self_inner):
                 return None
 

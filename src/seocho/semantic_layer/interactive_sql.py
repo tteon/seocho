@@ -162,3 +162,29 @@ class PendingSQL:
         self._draft = None
         self._open.clear()
         self._resolved.clear()
+
+
+def submission_window(
+    *,
+    turns_left: int,
+    tools_left: int,
+    can_submit: bool,
+    blocked: bool,
+    needs_clarification: bool,
+) -> Literal["continue", "offer_submit", "stop"]:
+    """Advise on the host's discretionary wait at the final opportunity only.
+
+    Count the current decision in both budgets. Earlier decisions stay under
+    normal host control. Offering a tool never authorizes or executes SQL.
+    """
+    if min(turns_left, tools_left) > 1:
+        return "continue"
+    action = next_action(
+        turns_left=turns_left,
+        tools_left=tools_left,
+        can_ask=False,
+        can_submit=can_submit,
+        needs_clarification=blocked or needs_clarification,
+        has_draft=False,
+    )
+    return "offer_submit" if action == "submit" else "stop"

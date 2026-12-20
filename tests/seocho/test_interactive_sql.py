@@ -130,3 +130,34 @@ def test_short_ranking_can_use_unfilled_slots(ranked: tuple[int, ...]) -> None:
     expected = (*ranked[:3], 4, 5, 6)
     assert select_evidence(ranked, visible, dependencies=links) == expected
     assert select_evidence(ranked, visible, limit=4, dependencies=links) == expected[:4]
+
+
+@pytest.mark.parametrize(
+    ("turns", "tools", "available", "blocked", "required", "expected"),
+    [
+        (2, 2, True, False, False, "continue"),
+        (2, 3, False, True, True, "continue"),
+        (1, 2, True, False, False, "offer_submit"),
+        (2, 1, True, False, False, "offer_submit"),
+        (0, 2, True, False, False, "stop"),
+        (2, 0, True, False, False, "stop"),
+        (1, 1, False, False, False, "stop"),
+        (1, 1, True, True, False, "stop"),
+        (1, 1, True, False, True, "stop"),
+    ],
+)
+def test_last_opportunity_respects_host_gates(
+    turns, tools, available, blocked, required, expected
+):
+    from seocho.semantic_layer.interactive_sql import submission_window
+
+    assert (
+        submission_window(
+            turns_left=turns,
+            tools_left=tools,
+            can_submit=available,
+            blocked=blocked,
+            needs_clarification=required,
+        )
+        == expected
+    )

@@ -94,7 +94,6 @@ def test_prompt_body_is_recorded_when_capture_is_on(monkeypatch, recorder):
 
 def test_capture_text_governs_the_new_fields():
     """Direct check that does not depend on backend routing."""
-    import os
 
     prompt = "x" * 5000
     captured = tracing.capture_text(prompt)

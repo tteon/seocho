@@ -5,9 +5,16 @@ entity_resolve / execute_graph / synthesize_llm."""
 import importlib.util, json, os, sys, statistics as st
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
-for alias, fn in [("mx","e2e_arm_organ_matrix"), ("med","e2e_arm_organ_medical"), ("mi","index_graphrag_medical")]:
-    spec = importlib.util.spec_from_file_location(alias, os.path.join(_ROOT,"scripts","agentos",fn+".py"))
-    globals()[alias] = importlib.util.module_from_spec(spec); spec.loader.exec_module(globals()[alias])
+modules = {}
+for alias, fn in [
+    ("mx", "e2e_arm_organ_matrix"),
+    ("med", "e2e_arm_organ_medical"),
+    ("mi", "index_graphrag_medical"),
+]:
+    spec = importlib.util.spec_from_file_location(alias, os.path.join(_ROOT, "scripts", "agentos", fn + ".py"))
+    modules[alias] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modules[alias])
+mx, med, mi = modules["mx"], modules["med"], modules["mi"]
 mx._load_mara()
 from seocho import Seocho
 onto = mi.medical_ontology()

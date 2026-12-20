@@ -9,18 +9,20 @@ additions. Use the source instructions below for the development build.
 ```bash
 git clone --depth 1 --branch main https://github.com/tteon/seocho.git
 cd seocho
-uv run --locked --python 3.12 seocho demo
+uv run --locked --python 3.12 python examples/library_memory.py
 ```
 
-After installation the demo runs offline. Three scripted roles use an
-in-memory journal, graph and SQLite database. Look for `east  200 USD`
-in 2024, `east  30 USD` in 2025 and finally `answer withheld` after the
-reviewer withdraws approval. Nothing persists after the process exits.
+An editor records a new curator for Maps. Look for `before-sync stale withheld`
+while the reader's graph still contains Lee, then `after-sync supported Kim`
+and `previously-known supported Lee`. The example runs offline after installation
+and keeps its journal and graph in memory.
 
 From the same directory, choose an example.
 
 | Goal | Command |
 |---|---|
+| Check a competing path for a helpdesk ticket | `uv run --locked --python 3.12 python examples/reviewed_inference.py` |
+| Recompute an approved report from SQLite and then withdraw approval | `uv run --locked --python 3.12 seocho demo` |
 | Inspect the SQL routes and model usage | `uv run --locked --python 3.12 python examples/verified_report.py` |
 | See a correction while the graph catches up | `uv run --locked --python 3.12 python examples/agent_memory/receipt.py` |
 | Change a definition and revalidate a fact | `uv run --locked --python 3.12 python -m examples.agent_memory.ontology_demo` |
@@ -142,19 +144,16 @@ shows where to check a structured query.
 
 ## 4. Run A Domain Example
 
-From the root of a configured source checkout, set `NEO4J_URI`, `NEO4J_USER`,
-`NEO4J_PASSWORD` and `MARA_API_KEY` in your environment. Use a dedicated
-test instance. This example writes six documents and can incur model charges.
+To check an inference without a server, return to the checkout root and run
 
 ```bash
-uv run --locked --extra local python examples/finance-compliance/quickstart.py --graph "$NEO4J_URI"
+uv run --locked --python 3.12 python examples/reviewed_inference.py
 ```
 
-The example includes the following files.
-
-- `examples/finance-compliance/ontology.py`
-- six short mock compliance documents
-- a script that ingests them and asks cross-document questions
+The requester for ticket 5 works in East. The assignment record says West.
+The script prints the path through the requester and a `counterexample`.
+Before adopting a rule in your own schema, write down what the path proves
+and test one case where a plausible alternative would give a different answer.
 
 ## 5. Connect To A Runtime
 
@@ -201,14 +200,22 @@ the default registry exposes `kgnormal`. An omitted `graph_ids` selects
 registered graphs. An explicit empty list returns HTTP 400. A tool reading
 a schema or running Cypher must select a database in the resolved scope.
 
-Deployments that previously used both `kgnormal` and `kgfibo` can restore
-those aliases before starting the server from the repository root.
+To use a different graph, copy the
+[default registry](https://github.com/tteon/seocho/blob/main/extraction/conf/graphs/default.yaml)
+to your own configuration file. Set its `graph_id`, `database` and
+`ontology_id`. For example, a team with an existing library database could use
 
-```bash
-export SEOCHO_GRAPH_REGISTRY_FILE="$PWD/extraction/conf/graphs/finance.yaml"
+```yaml
+graphs:
+  - graph_id: collections
+    database: library
+    ontology_id: library
+    vocabulary_profile: vocabulary.v2
+    description: Collection assignments and their sources.
 ```
 
-For your own graph, copy [the default registry](extraction/conf/graphs/default.yaml)
-and set its graph ID, database and ontology ID. Point the same environment
-variable at your copy. Registering an alias does not provision a database,
-grant access or install a schema.
+Set `SEOCHO_GRAPH_REGISTRY_FILE` to the absolute path of your file before
+starting the server. Inspect `client.graphs()` and pass the registered ID
+in `graph_ids`. Registering an alias does not provision a database, grant
+access or install a schema. See the [operator guide](https://github.com/tteon/seocho/blob/main/docs/RUNTIME_DEPLOYMENT.md#select-a-graph-registry)
+for existing deployments.

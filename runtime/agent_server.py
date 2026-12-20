@@ -339,13 +339,26 @@ def get_graphs_tool() -> str:
     """
     return get_graphs_impl()
 
+
+def _tool_database(context: object, database: Optional[str]) -> Optional[str]:
+    if database is not None:
+        return database
+    if isinstance(context, ServerContext) and context.allowed_databases:
+        choices = set(context.allowed_databases)
+        return choices.pop() if len(choices) == 1 else None
+    return "neo4j"
+
+
 @function_tool
-def execute_cypher_tool(context: RunContextWrapper, query: str, database: str = "neo4j") -> str:
+def execute_cypher_tool(context: RunContextWrapper, query: str, database: Optional[str] = None) -> str:
     """
     Executes a Cypher query against the specified database.
-    database: Use a database in the request's graph scope. Default is 'neo4j'.
+    database: Use a database in the request's graph scope. Specify it when the request permits multiple databases.
     """
     server_context = getattr(context, "context", None)
+    database = _tool_database(server_context, database)
+    if database is None:
+        return "Specify a database from the allowed graph scope."
     if isinstance(server_context, ServerContext):
         if not server_context.can_query_database(database):
             return f"Database '{database}' is outside the allowed graph scope."
@@ -385,11 +398,14 @@ def web_search_tool(query: str) -> str:
     return f"[Google] Latest news for: {query}"
 
 @function_tool
-def get_schema_tool(context: RunContextWrapper, database: str = "neo4j") -> str:
+def get_schema_tool(context: RunContextWrapper, database: Optional[str] = None) -> str:
     """
     Returns the current graph database schema (node labels, relationships, properties) to help generate correct Cypher queries.
     """
     server_context = getattr(context, "context", None)
+    database = _tool_database(server_context, database)
+    if database is None:
+        return "Specify a database from the allowed graph scope."
     if isinstance(server_context, ServerContext) and not server_context.can_query_database(database):
         return f"Database '{database}' is outside the allowed graph scope."
     return get_schema_impl(database)

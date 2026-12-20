@@ -1463,3 +1463,23 @@ def test_schema_obeys_resolved_scope(app_module, monkeypatch):
     assert "outside" in app_module.get_schema_tool(wrapper, database="foreign")
     get_schema.assert_not_called()
     assert app_module.get_schema_tool(wrapper, database="library") == "ok"
+
+
+def test_tools_default_only_to_the_single_allowed_database(app_module, monkeypatch):
+    get_schema = MagicMock(return_value="ok")
+    proxy = types.SimpleNamespace(query=MagicMock(return_value=[]))
+    monkeypatch.setattr(app_module, "get_schema_impl", get_schema)
+    monkeypatch.setattr(app_module, "query_proxy", proxy)
+    wrapper = types.SimpleNamespace(context=app_module.ServerContext(
+        user_id="u", workspace_id="w", allowed_databases=["library"],
+    ))
+    assert "outside" in app_module.execute_cypher_tool(wrapper, "RETURN 1", database="neo4j")
+    proxy.query.assert_not_called()
+    assert app_module.get_schema_tool(wrapper) == "ok"
+    get_schema.assert_called_once_with("library")
+    assert app_module.execute_cypher_tool(wrapper, "RETURN 1") == "[]"
+    assert proxy.query.call_args.args[0].database == "library"
+    wrapper.context.allowed_databases = ["library", "catalog"]
+    assert "specify" in app_module.get_schema_tool(wrapper).lower()
+    assert "specify" in app_module.execute_cypher_tool(wrapper, "RETURN 1").lower()
+    assert proxy.query.call_count == get_schema.call_count == 1

@@ -43,7 +43,7 @@ it. Product documentation belongs in `README.md`, `docs/`, or `website/`.
 | `.github/workflows/docs-site-quality.yml` | `cd website && npm run build` plus site checks | Required docs/site quality gate for the tracked docs site and the live `seocho.blog` mirror contract. |
 | `.github/workflows/docs-website-sync-dispatch.yml` | n/a | Dispatches the `tteon/seocho-docs` mirror sync after docs changes land on `main` when `SEOCHO_BLOG_SYNC_TOKEN` is configured. |
 | `.github/workflows/discord-updates.yml` | n/a | Posts curated updates to Discord only when a release is published or when manually dispatched. |
-| `.github/workflows/triage-metadata.yml` | `python scripts/ci/triage_metadata.py --event <event.json>` | Syncs labels and applies `area-*`, `kind-*`, and `status-*` labels to new or updated issues/PRs. |
+| `.github/workflows/triage-metadata.yml` | `python scripts/ci/triage_metadata.py --event <event.json>` | Syncs labels and applies `area-*`, `kind-*`, and `status-*` labels to issues and eligible same-repository PRs. |
 
 If a PR fails here, prefer fixing the source code, docs, or reusable scripts
 that the workflow calls before patching workflow YAML.
@@ -86,9 +86,11 @@ behavior, design/compatibility, validation, optional experiment evidence, and
 risks/documentation. Maintainers should ask for
 exact validation commands before reviewing behavior-changing PRs.
 
-The triage workflow checks out only the trusted base branch, even for fork PRs.
-It never runs contributor-submitted code; it reads issue form fields, PR titles,
-and PR changed-file names through the GitHub API before applying labels.
+Triage uses the ordinary `pull_request` event for same-repository PRs.
+Maintainers label fork and Dependabot PRs manually. The job checks out scripts
+from the default branch without persisting credentials. It infers allowed labels
+from event metadata and changed filenames and adds them in one API call.
+An API failure fails the job. Manual dispatch syncs the label taxonomy only.
 
 ## Maintainer Automation
 

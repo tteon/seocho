@@ -91,6 +91,15 @@ class Usage:
     output_tokens: int | None = 0
 
 
+@dataclass(frozen=True, repr=False)
+class Advice:
+    """Display-only hint for this menu. Grants no approval or execution rights."""
+
+    choice_index: int
+    label: str
+    usage: Usage
+
+
 @dataclass(frozen=True)
 class Report:
     route: str
@@ -274,6 +283,37 @@ class Router:
     policy: Policy
     memory: Handoff | None = None
     selector: Selector | ToolSelector | None = None
+
+    def suggest(
+        self,
+        scope: Scope,
+        db: Any,
+        data: Dataset,
+        menu: Menu,
+        outputs: tuple[Output, ...],
+        *,
+        required_filters: tuple[str, ...] = (),
+        budget: Budget = _DEFAULT_BUDGET,
+        usage: Usage | None = None,
+    ) -> Advice:
+        """Ask about an unresolved choice. Never execute or approve a report."""
+        if scope.workspace_id != data.workspace_id:
+            raise PermissionError("workspace mismatch")
+        meter = usage if usage is not None else Usage()
+        if meter != Usage():
+            raise Clarify("fresh meter required")
+        if not 2 <= len(menu.options) <= 8 or len(menu.options) != len(outputs):
+            raise Clarify("expected one output per option")
+        grant = self.policy(scope)
+        grant.require(data.dataset_id)
+        for (_, plan), output in zip(menu.options, outputs, strict=True):
+            _checked(db, data, plan, output, grant, required_filters)
+        if self.policy(scope) != grant:
+            raise PermissionError("access changed before selection")
+        index = _choose(menu, self.selector, budget, meter)
+        if self.policy(scope) != grant:
+            raise PermissionError("access changed during selection")
+        return Advice(index, menu.options[index][0], meter)
 
     def preview(
         self,

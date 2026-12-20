@@ -656,6 +656,44 @@ invalid indices, multiple calls, truncation and missing usage. An abstention
 of `-1` requests clarification. Missing or invalid counts stay unknown in
 the meter. The model never supplies SQL or changes the plan.
 
+#### Show a model suggestion without executing a report
+
+When the host already knows the intended role, use the typed plan or
+confirmed report directly. For an unresolved choice, show the authorized
+options. Call `suggest` only if the user wants help interpreting them.
+For example, the buyer and seller roles may have different output names.
+
+```python
+from seocho.semantic_layer.sql_router import Budget, Menu, Usage
+
+menu = Menu(
+    "Which region should I use?",
+    (("Buyer's region", buyer_plan), ("Seller's region", seller_plan)),
+)
+meter = Usage()
+hint = router.suggest(
+    scope, db, data, menu, (buyer_output, seller_output),
+    required_filters=("year",), usage=meter,
+    budget=Budget(model_calls=1, input_tokens=4096, output_tokens=128),
+)
+```
+
+The host supplies two to eight approved alternatives and one output contract
+per option in order. The router compiles each option, checks permission and
+sends only the redacted question, optional previous question and labels in
+the selection prompt. The adapter must follow the accounting rules above.
+The result contains `choice_index`, `label` and `usage`. Show it as an
+unconfirmed suggestion alongside the original options. Never select a
+default, infer consent from a suggestion or carry an index into another menu.
+
+The call reads schema metadata. It does not execute a report, read a
+saved review or publish a plan. A provider can still guess on an ambiguous
+question. On `Clarify` ask for a decision without retrying. On access loss
+discard the menu. After a decision validate the selected role, current
+bindings, required filters and permissions again on a fresh snapshot.
+`run(menu=...)` retains its original behavior of executing the model's
+choice and is unsuitable for this confirmation flow.
+
 Interactive hosts can opt into `tool_routing.next_action` separately.
 Pass the remaining call and turn budgets including this step. Derive
 availability from the tools offered now, the wallet and submission rules.

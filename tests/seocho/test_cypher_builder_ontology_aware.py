@@ -115,7 +115,7 @@ def test_count_filter_entity_anchors_on_declared_target() -> None:
             anchor_label=anchor_label, target_label=target_label,
             relationship_type="LOCATED_IN", workspace_id="ws",
         )
-        assert "(src:`Project`)-[:`LOCATED_IN`]->(anchor:`HostCountry`)" in cypher
+        assert "(src:`Project`)-[r:`LOCATED_IN`]->(anchor:`HostCountry`)" in cypher
         assert "anchor:`Project`" not in cypher
         assert "Vietnam" in list(params.values())
 
@@ -133,13 +133,13 @@ def test_count_same_label_relationship_keeps_in_degree() -> None:
         anchor_label="Account", target_label="Account",
         relationship_type="TRANSFER", workspace_id="ws",
     )
-    assert "(src:`Account`)-[:`TRANSFER`]->(anchor:`Account`)" in cypher
+    assert "(src:`Account`)-[r:`TRANSFER`]->(anchor:`Account`)" in cypher
 
 
 @pytest.mark.parametrize("anchor_label,target_label,role,pattern", [
-    ("Office", "Employee", "target", "(src:`Employee`)-[:`LOCATED_IN`]->(anchor:`Office`)"),
-    ("Employee", "Office", "target", "(src:`Employee`)-[:`LOCATED_IN`]->(anchor:`Office`)"),
-    ("Employee", "Office", "source", "(anchor:`Employee`)-[:`LOCATED_IN`]->(src:`Office`)"),
+    ("Office", "Employee", "target", "(src:`Employee`)-[r:`LOCATED_IN`]->(anchor:`Office`)"),
+    ("Employee", "Office", "target", "(src:`Employee`)-[r:`LOCATED_IN`]->(anchor:`Office`)"),
+    ("Employee", "Office", "source", "(anchor:`Employee`)-[r:`LOCATED_IN`]->(src:`Office`)"),
 ])
 def test_count_preserves_concrete_subtypes_on_both_endpoints(
     anchor_label: str, target_label: str, role: str, pattern: str,
@@ -160,3 +160,70 @@ def test_count_preserves_concrete_subtypes_on_both_endpoints(
         schema_hints={"anchor_role": role},
     )
     assert pattern in cypher
+
+
+@pytest.mark.parametrize("domain,phrase", [
+    ("Library", "book reviews"), ("Hospital", "employee turnover"),
+    ("Depot", "packages delivered"), ("Hospital", "patient visits"),
+    ("Hospital", "직원 이직률"), ("Depot", "delivery cost"),
+])
+def test_metric_routing_respects_domain_and_explicit_intent(domain, phrase):
+    builder = CypherBuilder(Ontology(
+        name="observations",
+        nodes={domain: NodeDef(properties={"name": P(str, unique=True)}),
+               "Observation": NodeDef(properties={"value": P(float)})},
+        relationships={"HAS_OBSERVATION": RelDef(source=domain, target="Observation")},
+    ))
+    prompt = builder.intent_extraction_prompt()
+    assert "financial_metric" not in prompt and "Company" not in prompt
+    for period in ("in 2023", "from 2022 to 2023"):
+        question = f"How did {phrase} change {period}?"
+        for raw in ("neighbors", "relationship_lookup", "financial_metric_delta", "financial_metric_lookup"):
+            normalized = builder.normalize_intent(question, {"intent": raw})
+            assert normalized["intent"] == ("relationship_lookup" if raw == "relationship_lookup" else "neighbors")
+            assert not normalized["metric_aliases"]
+            cypher, params = builder.build(intent=raw, anchor_entity="North", workspace_id="ws")
+            assert "metric_labels" not in params and "m.value" not in cypher
+
+
+@pytest.mark.parametrize("intent,aliases", [
+    ("entity_lookup", "n"), ("relationship_lookup", "abr"), ("neighbors", "nmr"),
+    ("path", "abnr"), ("financial_metric_lookup", "cmr"), ("financial_metric_delta", "cmr"),
+])
+def test_scoped_queries_bind_every_alias_and_skip_replaced_rows(intent, aliases):
+    from seocho.store.graph import enforce_read_workspace_scope
+
+    cypher, _ = CypherBuilder(_fibo_ontology()).build(
+        intent=intent, anchor_entity="North", target_entity="Sales", workspace_id="ws",
+    )
+    enforce_read_workspace_scope(cypher)
+    assert "$workspace_id = ''" not in cypher
+    for alias in aliases:
+        assert f"{alias}._workspace_id = $workspace_id" in cypher
+        assert f"{alias}._superseded_by" in cypher
+
+
+@pytest.mark.parametrize("intent", ["count", "list_all", "neighbors"])
+def test_anchored_and_flat_reads_scope_both_endpoints(intent):
+    from seocho.store.graph import enforce_read_workspace_scope
+
+    for rel in ("", "LOCATED_IN"):
+        cypher, _ = CypherBuilder(_carbon_like_ontology()).build(
+            intent=intent, anchor_label="Project", target_label="HostCountry",
+            relationship_type=rel, anchor_entity="North" if rel else "", workspace_id="ws",
+        )
+        enforce_read_workspace_scope(cypher)
+        if rel:
+            assert cypher.count("._workspace_id = $workspace_id") >= 3
+            assert "r._superseded_by" in cypher
+
+
+@pytest.mark.parametrize("scope", ["", " ", None, "foreign"])
+def test_missing_and_mismatched_bindings_fail_before_bolt(scope):
+    from seocho.store.graph import Neo4jGraphStore, WorkspaceScopeViolationError
+
+    with pytest.raises(WorkspaceScopeViolationError):
+        object.__new__(Neo4jGraphStore).query(
+            "MATCH (n) WHERE n._workspace_id = $workspace_id RETURN n",
+            workspace_id="ws", params={"workspace_id": scope}, enforce_workspace_filter=True,
+        )

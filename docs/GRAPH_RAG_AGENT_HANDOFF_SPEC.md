@@ -802,3 +802,16 @@ Reuse requires the same target, database, principal, workspace, ontology
 context and exact query text. The cache also accepts JSON parameters with
 typed scalar identity. A failed read can be retried within the request.
 Never share this memo between requests or use a hit as approval of a fact.
+
+### Scoped local graph reads
+
+Set a nonempty workspace on the SDK client. Generated reads require that workspace
+on each node and relationship, including intermediate hops. Rows marked with
+`_superseded_by` are excluded. For old imports, verify ownership and reindex
+untagged edges before switching. A missing tag can now yield fewer results.
+
+The planner offers financial metrics only for a declared financial schema.
+An ordinary observation with a numeric value does not enable the finance route.
+Preserve unit, currency and period alongside the value in result adapters.
+Deterministic comparisons report conflicting evidence and leave unitless
+numbers unmarked. They do not convert exchange rates or reconcile calendars.

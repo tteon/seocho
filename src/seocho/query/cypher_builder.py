@@ -89,6 +89,17 @@ def active_graph_predicate(alias: str) -> str:
     return f"coalesce({alias}._superseded_by, '') = ''"
 
 
+def _visible(*aliases: str) -> str:
+    """Only current facts in the requested workspace, including traversed edges."""
+    return " AND ".join(
+        f"{alias}._workspace_id = $workspace_id AND {active_graph_predicate(alias)}"
+        for alias in aliases
+    )
+
+
+_FINANCIAL_INTENTS = ("financial_metric_lookup", "financial_metric_delta")
+
+
 class CypherBuilder:
     """Build correct Cypher queries from structured intent."""
 
@@ -189,6 +200,8 @@ class CypherBuilder:
         # G2 will widen this to enumerate K candidates and cost-rank.
         from . import pattern_catalog
 
+        if intent in _FINANCIAL_INTENTS and not self._metric_anchor_labels()[1]:
+            intent = "neighbors"
         spec = pattern_catalog.get_by_cypher_shape(intent)
         if spec is None:
             spec = pattern_catalog.get_by_cypher_shape("neighbors")
@@ -218,25 +231,31 @@ class CypherBuilder:
         metric_name = str(intent_data.get("metric_name") or "").strip()
         if not metric_name:
             metric_name = self._extract_metric_phrase(question)
-        metric_aliases = self._metric_aliases(metric_name or question)
+        labels, anchors = self._metric_anchor_labels()
+        eligible = bool(anchors) and raw_intent_name in ("", "neighbors", *_FINANCIAL_INTENTS)
+        metric_aliases = self._metric_aliases(metric_name or question) if eligible else []
         metric_scope_tokens = self._metric_scope_tokens(
             metric_name or question,
             metric_aliases=metric_aliases,
             anchor_entity=anchor_entity,
         )
 
-        if self._is_financial_delta_question(question, raw_intent_name, years, metric_aliases):
+        if raw_intent_name in _FINANCIAL_INTENTS and (not eligible or not metric_aliases):
+            intent = "neighbors"
+        elif eligible and self._is_financial_delta_question(question, raw_intent_name, years, metric_aliases):
             intent = "financial_metric_delta"
-        elif self._is_financial_metric_question(question, raw_intent_name, years, metric_aliases):
+        elif eligible and (metric_aliases or raw_intent_name in _FINANCIAL_INTENTS):
             intent = "financial_metric_lookup"
         elif self._is_legal_issue_question(question, raw_intent_name):
             intent = "relationship_lookup"
         else:
             intent = raw_intent_name or "neighbors"
 
-        if intent in {"financial_metric_lookup", "financial_metric_delta"}:
-            intent_data["anchor_label"] = str(intent_data.get("anchor_label") or "Company")
-            intent_data["target_label"] = str(intent_data.get("target_label") or "FinancialMetric")
+        if intent in _FINANCIAL_INTENTS:
+            if intent_data.get("anchor_label") not in anchors:
+                intent_data["anchor_label"] = anchors[0]
+            if intent_data.get("target_label") not in labels:
+                intent_data["target_label"] = labels[0]
         elif intent == "relationship_lookup" and self._is_legal_issue_question(question, raw_intent_name):
             anchor_label = str(intent_data.get("anchor_label") or "Company")
             target_label = str(intent_data.get("target_label") or "LegalIssue")
@@ -258,6 +277,11 @@ class CypherBuilder:
 
     def intent_extraction_prompt(self, *, schema_hints: Optional[Dict[str, Any]] = None) -> str:
         profile = self.ontology.to_query_profile()
+        financial = bool(self._metric_anchor_labels()[1])
+        intents = ["entity_lookup", "relationship_lookup", "neighbors", "path", "count", "list_all"]
+        if financial:
+            intents.extend(_FINANCIAL_INTENTS)
+        supported = [i for i in profile["deterministic_intents"] if i in intents]
         labels = list(self.ontology.nodes.keys())
         rel_descriptions = []
         role_lines = []
@@ -326,7 +350,7 @@ class CypherBuilder:
             "- You MUST use ONLY the node types and relationship types listed here.\n"
             f"- Ontology query profile: package_id={profile['package_id']}, "
             f"version={profile['version']}, graph_model={profile['graph_model']}.\n"
-            f"- Deterministic intents supported: {', '.join(profile['deterministic_intents'])}.\n\n"
+            f"- Deterministic intents supported: {', '.join(supported)}.\n\n"
             f"Node types:\n{node_block}\n\n"
             f"Relationship types (ONLY these exist in the graph):\n{rel_block}\n\n"
             f"{role_block}"
@@ -337,13 +361,13 @@ class CypherBuilder:
             "- Keep entity strings close to the original user wording.\n\n"
             "Output format:\n"
             "- Return exactly one valid json object with:\n"
-            '  "intent": one of "entity_lookup", "relationship_lookup", "neighbors", "path", "count", "list_all", "financial_metric_lookup", "financial_metric_delta"\n'
+            f'  "intent": one of {", ".join(intents)}\n'
             '  "anchor_entity": the main entity name mentioned\n'
             f'  "anchor_label": one of [{", ".join(labels)}] or empty\n'
             '  "target_entity": secondary entity (if asking about a relationship)\n'
             '  "target_label": secondary entity type\n'
             f'  "relationship_type": one of [{", ".join(self.ontology.relationships.keys())}] or empty\n'
-            '  "metric_name": financial metric or line-item phrase when asking about a metric value or delta\n'
+            '  "metric_name": metric phrase when supported by the ontology, otherwise empty\n'
             '  "years": list of years mentioned in the question\n'
             + (
                 '  "anchor_role": which end of the relationship the anchor entity sits on '
@@ -357,20 +381,10 @@ class CypherBuilder:
             "- Before finalizing, check that the json is valid.\n"
             "- Check that labels and relationship types are from the allowed ontology lists.\n"
             "- Check that empty fields stay empty instead of being guessed.\n\n"
-            "Examples with this ontology:\n"
-            '  "Who works at Samsung?" → {"intent": "relationship_lookup", "anchor_entity": "Samsung", "anchor_label": "Company", "relationship_type": "EMPLOYS"}\n'
-            '  "Tell me about Apple" → {"intent": "neighbors", "anchor_entity": "Apple", "anchor_label": "Company"}\n'
-            '  "How many companies?" → {"intent": "count", "anchor_label": "Company"}\n'
             + (
-                '  "How many accounts did account 42 pay?" → anchor_role "source" '
-                '(account 42 acts; the answer is its counterparties on the head side)\n'
-                '  "Which accounts funded account 42?" → anchor_role "target" '
-                '(account 42 is acted upon)\n'
-                if role_lines else ""
-            ) +
-            '  "How many accounts sent transfers into account 42?" → {"intent": "count", "anchor_entity": "42", '
-            '"anchor_label": "Account", "target_label": "Account", "relationship_type": "TRANSFER"}\n'
-            '  "Delta in CBOE Data & Access Solutions rev from 2021-23." → {"intent": "financial_metric_delta", "anchor_entity": "CBOE", "anchor_label": "Company", "metric_name": "Data & Access Solutions revenue", "years": ["2021", "2023"]}\n'
+                f'Example count: {{"intent": "count", "anchor_label": "{labels[0]}"}}\n'
+                if labels else ""
+            )
             + hint_suffix
         )
 
@@ -671,8 +685,7 @@ class CypherBuilder:
         return (
             f"MATCH (n{label_clause})\n"
             f"WHERE {predicate}\n"
-            "  AND ($workspace_id = '' OR coalesce(n._workspace_id, '') = $workspace_id)\n"
-            f"  AND {active_graph_predicate('n')}\n"
+            f"  AND {_visible('n')}\n"
             "RETURN n\n"
             "LIMIT $limit",
             params,
@@ -696,8 +709,7 @@ class CypherBuilder:
             "a", anchor_label, anchor, value_param="anchor", norm_param="anchor_norm")
         where_parts = [
             anchor_pred,
-            "($workspace_id = '' OR (coalesce(a._workspace_id, '') = $workspace_id AND coalesce(b._workspace_id, '') = $workspace_id))",
-            active_graph_predicate("a"), active_graph_predicate("b"),
+            _visible("a", "b", "r"),
         ]
         params: Dict[str, Any] = {**anchor_params, "workspace_id": workspace_id, "limit": limit}
 
@@ -760,11 +772,9 @@ class CypherBuilder:
             tgt_clause = f":{quote_identifier(target_label)}" if target_label in self.ontology.nodes else ""
             arrow = ">" if self._path_direction([relationship_type]) else ""
             return (
-                f"MATCH (n{label_clause})-[:{quote_identifier(relationship_type)}]-{arrow}(m{tgt_clause})\n"
+                f"MATCH (n{label_clause})-[r:{quote_identifier(relationship_type)}]-{arrow}(m{tgt_clause})\n"
                 f"WHERE {anchor_predicate}\n"
-                "  AND ($workspace_id = '' OR coalesce(n._workspace_id, '') = $workspace_id)\n"
-                f"  AND {active_graph_predicate('n')}\n"
-                f"  AND {active_graph_predicate('m')}\n"
+                f"  AND {_visible('n', 'm', 'r')}\n"
                 f"RETURN DISTINCT {self._display_expr('m', target_label)} AS neighbor,\n"
                 "       labels(m) AS neighbor_labels\n"
                 "ORDER BY neighbor\n"
@@ -775,11 +785,9 @@ class CypherBuilder:
         return (
             f"MATCH (n{label_clause})\n"
             f"WHERE {anchor_predicate}\n"
-            "  AND ($workspace_id = '' OR coalesce(n._workspace_id, '') = $workspace_id)\n"
-            f"  AND {active_graph_predicate('n')}\n"
+            f"  AND {_visible('n')}\n"
             "OPTIONAL MATCH (n)-[r]-(m)\n"
-            "WHERE ($workspace_id = '' OR coalesce(m._workspace_id, '') = $workspace_id)\n"
-            f"  AND {active_graph_predicate('m')}\n"
+            f"WHERE {_visible('m', 'r')}\n"
             "RETURN coalesce(n.name, n.uri) AS entity,\n"
             "       properties(n) AS properties,\n"
             "       collect(DISTINCT {\n"
@@ -1016,7 +1024,9 @@ class CypherBuilder:
         return (
             f"MATCH path = {primitive}((a{a_label})-[{rel_clause}*..{bounded_hops}]-{arrow}(b{b_label}))\n"
             f"WHERE {endpoint_preds}\n"
-            "  AND ($workspace_id = '' OR all(n IN nodes(path) WHERE coalesce(n._workspace_id, '') = $workspace_id))\n"
+            f"  AND {_visible('a', 'b')}\n"
+            f"  AND all(n IN nodes(path) WHERE {_visible('n')})\n"
+            f"  AND all(r IN relationships(path) WHERE {_visible('r')})\n"
             f"RETURN [n IN nodes(path) | {self._display_expr('n', anchor_label)}] AS nodes,\n"
             f"       [n IN nodes(path) | {self._path_props_expr('n')}] AS node_properties,\n"
             "       [r IN relationships(path) | type(r)] AS relationships\n"
@@ -1095,15 +1105,13 @@ class CypherBuilder:
             # which the schema cannot distinguish when both ends share a label. When the
             # ontology declares the anchor as the source end, emit the edge the other way.
             if getattr(self, "anchor_role", "") == "source":
-                pattern = f"MATCH (anchor{anchor_clause})-[{rel_clause}]->(src{src_clause})"
+                pattern = f"MATCH (anchor{anchor_clause})-[r{rel_clause}]->(src{src_clause})"
             else:
-                pattern = f"MATCH (src{src_clause})-[{rel_clause}]->(anchor{anchor_clause})"
+                pattern = f"MATCH (src{src_clause})-[r{rel_clause}]->(anchor{anchor_clause})"
             return (
                 f"{pattern}\n"
                 f"WHERE {predicate}\n"
-                "  AND ($workspace_id = '' OR coalesce(src._workspace_id, '') = $workspace_id)\n"
-                f"  AND {active_graph_predicate('src')}\n"
-                f"  AND {active_graph_predicate('anchor')}\n"
+                f"  AND {_visible('src', 'anchor', 'r')}\n"
                 "RETURN count(DISTINCT src) AS count",
                 params,
             )
@@ -1111,7 +1119,7 @@ class CypherBuilder:
         label_clause = f":{quote_identifier(label)}" if label else ""
         return (
             f"MATCH (n{label_clause})\n"
-            "WHERE $workspace_id = '' OR coalesce(n._workspace_id, '') = $workspace_id\n"
+            f"WHERE {_visible('n')}\n"
             "RETURN count(n) AS count",
             {"workspace_id": workspace_id},
         )
@@ -1235,16 +1243,15 @@ class CypherBuilder:
             # opposite phrasing ("which accounts transferred *to* X") needs the flip.
             rel_ref = quote_identifier(relationship_type)
             if getattr(self, "anchor_role", "") == "target":
-                pattern = (f"MATCH (src{src_clause})<-[:{rel_ref}]-"
+                pattern = (f"MATCH (src{src_clause})<-[r:{rel_ref}]-"
                            f"(tgt:{quote_identifier(target_label)})")
             else:
-                pattern = (f"MATCH (src{src_clause})-[:{rel_ref}]->"
+                pattern = (f"MATCH (src{src_clause})-[r:{rel_ref}]->"
                            f"(tgt:{quote_identifier(target_label)})")
             return (
                 f"{pattern}\n"
-                "WHERE ($workspace_id = '' OR coalesce(src._workspace_id, '') = $workspace_id)\n"
+                f"WHERE {_visible('src', 'tgt', 'r')}\n"
                 f"{anchor_filter}"
-                f"  AND {active_graph_predicate('src')}\n"
                 f"RETURN DISTINCT {self._display_expr('tgt', target_label)} AS name,\n"
                 "       labels(tgt) AS labels\n"
                 "ORDER BY name\n"
@@ -1255,7 +1262,7 @@ class CypherBuilder:
         label_clause = f":{quote_identifier(label)}" if label else ""
         return (
             f"MATCH (n{label_clause})\n"
-            "WHERE $workspace_id = '' OR coalesce(n._workspace_id, '') = $workspace_id\n"
+            f"WHERE {_visible('n')}\n"
             f"RETURN {self._display_expr('n', label)} AS name, labels(n) AS labels\n"
             "ORDER BY name\n"
             "LIMIT $limit",
@@ -1263,39 +1270,28 @@ class CypherBuilder:
         )
 
     def _metric_anchor_labels(self) -> Tuple[List[str], List[str]]:
-        """Derive (metric_labels, anchor_labels) from the active ontology.
-
-        Ontology-aware so FIBO graphs (``LegalEntity`` reporting ``Revenue`` /
-        ``NetIncome`` / ``EPS`` … subclasses) are matched instead of a hardcoded
-        ``Company`` / ``FinancialMetric`` schema. The same derivation runs for
-        every ontology arm, so the comparison stays fair.
-
-        - metric_labels: ontology node labels carrying a ``value`` property
-          (the concrete financial-figure classes), plus the canonical bases for
-          backward compatibility.
-        - anchor_labels: source labels of relationships whose target is a metric
-          label (e.g. ``LegalEntity`` via ``REPORTED_METRIC``), plus legacy
-          aliases. Anchor matching is permissive (name-contains does the real
-          work), so an empty/looser set never blocks retrieval.
-        """
-        metric_labels: List[str] = []
-        for label, nd in self.ontology.nodes.items():
-            props = getattr(nd, "properties", {}) or {}
-            if isinstance(props, dict) and any(str(k).lower() == "value" for k in props):
-                metric_labels.append(label)
-        for legacy in ("FinancialMetric", "MonetaryAmount"):
-            if legacy not in metric_labels:
-                metric_labels.append(legacy)
-        metric_set = set(metric_labels)
-        anchor_labels = sorted({
-            rd.source
-            for rd in self.ontology.relationships.values()
-            if getattr(rd, "target", None) in metric_set and rd.source and rd.source != "Any"
+        """Recognize explicit financial types and reported FIBO subclasses."""
+        bases = ("FinancialMetric", "MonetaryAmount")
+        declared = [label for label in bases if label in self.ontology.nodes]
+        reported = {
+            rd.target for name, rd in self.ontology.relationships.items()
+            if name.upper() == "REPORTED_METRIC" and rd.target in self.ontology.nodes
+        }
+        subclasses = {"Revenue", "NetIncome", "EPS", "OperatingIncome"}
+        if not declared and not (reported & subclasses):
+            return [], []
+        labels = list(declared)
+        for label, node in self.ontology.nodes.items():
+            if label in labels or "value" not in (node.properties or {}):
+                continue
+            if label in subclasses:
+                labels.append(label)
+        anchors = sorted({
+            rd.source for rd in self.ontology.relationships.values()
+            if rd.target in labels and rd.source in self.ontology.nodes
         })
-        for legacy in ("Company", "LegalEntity", "Entity"):
-            if legacy not in anchor_labels:
-                anchor_labels.append(legacy)
-        return metric_labels, anchor_labels
+        # FIBO snapshots may also carry the base label on subclass instances.
+        return list(dict.fromkeys([*labels, *bases])), anchors
 
     def _financial_metric_lookup(
         self,
@@ -1312,17 +1308,19 @@ class CypherBuilder:
         # Labels are passed as parameters and matched via `l IN $list` — no
         # dynamic label interpolation into Cypher (CLAUDE.md §8). Read-only.
         return (
-            "MATCH (c)-[r]-(m)\n"
-            "WHERE (ANY(l IN labels(m) WHERE l IN $metric_labels) OR m.value IS NOT NULL)\n"
-            "  AND ($anchor_labels = [] OR ANY(l IN labels(c) WHERE l IN $anchor_labels))\n"
+            "MATCH (c)-[r]->(m)\n"
+            "WHERE ANY(l IN labels(m) WHERE l IN $metric_labels)\n"
+            "  AND ANY(l IN labels(c) WHERE l IN $anchor_labels)\n"
+            "  AND type(r) IN $metric_relations\n"
+            "  AND $anchor <> ''\n"
             # Anchor by company name OR by ticker symbol — FinDER questions often
             # use the ticker ("UR", "JKHY") while extracted nodes carry the full
             # name ("United Rentals, Inc."). Parameterized, read-only (§8).
             "  AND (toLower(coalesce(c.name, c.uri, '')) CONTAINS toLower($anchor)\n"
-            "   OR toLower(coalesce(c.name, c.uri, '')) CONTAINS toLower($anchor_norm)\n"
+            "   OR ($anchor_norm <> '' AND toLower(coalesce(c.name, c.uri, '')) CONTAINS toLower($anchor_norm))\n"
             "   OR toLower(coalesce(c.ticker, '')) = toLower($anchor)\n"
-            "   OR toLower(coalesce(c.ticker, '')) = toLower($anchor_norm))\n"
-            "  AND ($workspace_id = '' OR (coalesce(c._workspace_id, '') = $workspace_id AND coalesce(m._workspace_id, '') = $workspace_id))\n"
+            "   OR ($anchor_norm <> '' AND toLower(coalesce(c.ticker, '')) = toLower($anchor_norm)))\n"
+            f"  AND {_visible('c', 'm', 'r')}\n"
             "  AND ($years = [] OR ANY(year IN $years WHERE coalesce(toString(m.year), '') = year\n"
             "        OR toLower(coalesce(toString(m.period), '')) CONTAINS year\n"
             "        OR toLower(coalesce(m.name, m.uri, '')) CONTAINS year))\n"
@@ -1338,7 +1336,8 @@ class CypherBuilder:
             "       coalesce(toString(m.year), toString(m.period), '') AS year,\n"
             "       CASE WHEN m.value IS NULL THEN '' ELSE toString(m.value) END AS value,\n"
             "       type(r) AS relationship,\n"
-            "       coalesce(m.content_preview, c.content_preview, m.description, c.description, '') AS supporting_fact\n"
+            "       coalesce(m.content_preview, c.content_preview, m.description, c.description, '') AS supporting_fact,\n"
+            "       m.unit AS unit, m.currency AS currency, m.period AS period\n"
             "ORDER BY\n"
             "  CASE WHEN ($metric_aliases = [] OR ANY(alias IN $metric_aliases WHERE toLower(coalesce(m.name, m.uri, '')) CONTAINS alias))\n"
             "         OR ($metric_scope_tokens = [] OR ANY(token IN $metric_scope_tokens WHERE toLower(coalesce(m.name, m.uri, '')) CONTAINS token))\n"
@@ -1354,6 +1353,10 @@ class CypherBuilder:
                 "years": [str(year) for year in years if str(year).strip()],
                 "metric_labels": metric_labels,
                 "anchor_labels": anchor_labels,
+                "metric_relations": [
+                    self._rel_name(name) for name, rd in self.ontology.relationships.items()
+                    if rd.source in anchor_labels and rd.target in metric_labels
+                ],
                 "workspace_id": workspace_id,
                 "limit": limit,
             },
@@ -1813,11 +1816,13 @@ class CypherBuilder:
     def _metric_aliases(self, text: str) -> List[str]:
         lower = text.lower()
         aliases: List[str] = []
-        for terms in _FINANCE_METRIC_TERMS.values():
-            if any(term in lower for term in terms):
+        for metric, terms in _FINANCE_METRIC_TERMS.items():
+            if metric == "vehicle deliveries" and not re.search(r"\bvehicles?\b", lower):
+                continue
+            if metric == "revenue" and re.search(r"\b(employee|staff|inventory) turnover\b", lower):
+                continue
+            if any(re.search(rf"\b{re.escape(term)}\b", lower) for term in terms):
                 aliases.extend(terms)
-        if not aliases and ("rev" in lower or "revenue" in lower):
-            aliases.extend(_FINANCE_METRIC_TERMS["revenue"])
         deduped: List[str] = []
         for alias in aliases:
             if alias not in deduped:
@@ -1867,35 +1872,6 @@ class CypherBuilder:
         if raw_intent_name == "financial_metric_delta":
             return True
         return bool(_FINANCE_DELTA_RE.search(question) and len(years) >= 2 and metric_aliases)
-
-    def _is_financial_metric_question(
-        self,
-        question: str,
-        raw_intent_name: str,
-        years: Sequence[str],
-        metric_aliases: Sequence[str],
-    ) -> bool:
-        # The override this gates hardcodes anchor_label="Company" and
-        # target_label="FinancialMetric", so it is only ever valid on an ontology that
-        # declares them. Without this guard it fires on any schema and then emits a pattern
-        # over labels that do not exist, which degrades to an unlabeled scan.
-        #
-        # Measured: rewriting the AML questions into the language an analyst actually uses
-        # ("Account X is under review for acting as a payment mule… how many counterparty
-        # accounts has it sent funds to?") tripped this on 15 of 24 runs. Words like *funds*
-        # and *payment* are ordinary financial vocabulary that reads as a metric question to a
-        # classifier tuned on 10-K line items. Db hits per answer went from 38,584 to
-        # 6,600,197 at SF1000 — the AllNodesScan signature — and accuracy to 0%. The synthetic
-        # phrasing had been avoiding the trigger by accident.
-        #
-        # ``_is_legal_issue_question`` immediately below already guards itself this way; this
-        # function simply never did.
-        if "FinancialMetric" not in self.ontology.nodes:
-            return False
-        if raw_intent_name in {"financial_metric_lookup", "financial_metric_delta"}:
-            return True
-        lower = question.lower()
-        return bool(metric_aliases and (years or any(term in lower for terms in _FINANCE_METRIC_TERMS.values() for term in terms)))
 
     def _is_legal_issue_question(self, question: str, raw_intent_name: str) -> bool:
         if raw_intent_name == "relationship_lookup":

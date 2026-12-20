@@ -227,3 +227,34 @@ def test_missing_and_mismatched_bindings_fail_before_bolt(scope):
             "MATCH (n) WHERE n._workspace_id = $workspace_id RETURN n",
             workspace_id="ws", params={"workspace_id": scope}, enforce_workspace_filter=True,
         )
+
+
+@pytest.mark.parametrize("intent,metric", [
+    ("financial_metric_delta", "diluted EPS"),
+    ("financial_metric_lookup", "total shareholder return"),
+])
+def test_explicit_financial_intent_without_aliases(intent, metric):
+    builder = CypherBuilder(_fibo_ontology())
+    plan = builder.normalize_intent(f"{metric} in 2022 and 2023", {
+        "intent": intent, "metric_name": metric, "anchor_entity": "North",
+    })
+    assert plan["intent"] == intent
+    assert plan["years"] == ["2022", "2023"]
+
+
+def test_indicator_subclasses_and_declared_reporting_edges():
+    builder = CypherBuilder(Ontology(
+        name="fibo_ind",
+        nodes={"LegalEntity": NodeDef(properties={"name": P(str, unique=True)}),
+               **{label: NodeDef(properties={"value": P(float)}) for label in
+                  ("FinancialMetric", "GrossProfit", "OperatingMargin", "CapitalRatio", "Reading")}},
+        relationships={
+            "REPORTED_METRIC": RelDef(source="LegalEntity", target="FinancialMetric"),
+            "REPORTED_RATIO": RelDef(source="LegalEntity", target="CapitalRatio"),
+            "MEASURED": RelDef(source="LegalEntity", target="Reading"),
+        },
+    ))
+    _, params = builder.build(intent="financial_metric_lookup", anchor_entity="North", workspace_id="ws")
+    assert {"GrossProfit", "OperatingMargin", "CapitalRatio"} <= set(params["metric_labels"])
+    assert set(params["metric_relations"]) == {"REPORTED_METRIC", "REPORTED_RATIO"}
+    assert "Reading" not in params["metric_labels"]

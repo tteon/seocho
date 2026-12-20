@@ -240,7 +240,7 @@ class CypherBuilder:
             anchor_entity=anchor_entity,
         )
 
-        if raw_intent_name in _FINANCIAL_INTENTS and (not eligible or not metric_aliases):
+        if raw_intent_name in _FINANCIAL_INTENTS and not eligible:
             intent = "neighbors"
         elif eligible and self._is_financial_delta_question(question, raw_intent_name, years, metric_aliases):
             intent = "financial_metric_delta"
@@ -1275,9 +1275,10 @@ class CypherBuilder:
         declared = [label for label in bases if label in self.ontology.nodes]
         reported = {
             rd.target for name, rd in self.ontology.relationships.items()
-            if name.upper() == "REPORTED_METRIC" and rd.target in self.ontology.nodes
+            if name.upper() in {"REPORTED_METRIC", "REPORTED_RATIO"} and rd.target in self.ontology.nodes
         }
-        subclasses = {"Revenue", "NetIncome", "EPS", "OperatingIncome"}
+        subclasses = {"Revenue", "NetIncome", "EPS", "OperatingIncome",
+                      "GrossProfit", "OperatingMargin", "CapitalRatio"}
         if not declared and not (reported & subclasses):
             return [], []
         labels = list(declared)

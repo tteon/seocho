@@ -106,6 +106,13 @@ ontology:
   `_out_of_ontology: "true"` for governance triage. `validation_on_fail:
   reject` is rejected as incoherent.
 
+When extraction fails in guided mode, the indexer may store document
+mentions. It sets `fallback_used` and reports `ok=False`. A mention alone
+cannot establish an ontology fact such as `WORKS_AT`. The indexer only
+folds unknown verbs into `RELATED_TO` when it is the sole relationship
+and connects `Entity` to `Entity`. Provenance edges keep their types.
+Use strict mode when malformed output must produce no writes.
+
 The value compiles into `AgentConfig.ontology_enforcement` and is applied
 by the indexing pipeline via `seocho.EnforcementPolicy`. See
 [RUN_SPECS.md](RUN_SPECS.md) for how `seocho run` layers its own

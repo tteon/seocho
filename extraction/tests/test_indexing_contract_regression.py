@@ -20,9 +20,9 @@ Invariants verified per indexed document:
    extracted nodes carries ``ontology_identity_hash`` matching the
    active hash when explicitly stamped via ``infer_rules_from_graph``.
    (Phases 5, 6.)
-5. **Fallback atomicity.** Malformed LLM output produces a structured
-   failure (``result.ok is False``) without partial writes — the
-   degraded path doesn't corrupt the graph.
+5. **Fallback isolation.** Strict mode rejects malformed output without
+   writes. Guided mode may store document mentions, but those mentions
+   must never become domain assertions.
 
 Operator override
 -----------------
@@ -281,7 +281,14 @@ class _CapturingGraphStore:
 # ---------------------------------------------------------------------------
 
 
-def _build_pipeline(graph_store, llm, *, workspace_id="acme", profile="finder-financials"):
+def _build_pipeline(
+    graph_store: Any,
+    llm: Any,
+    *,
+    workspace_id: str = "acme",
+    profile: str = "finder-financials",
+    enforcement: str = "guided",
+) -> Any:
     from seocho.index.pipeline import IndexingPipeline
 
     return IndexingPipeline(
@@ -290,6 +297,7 @@ def _build_pipeline(graph_store, llm, *, workspace_id="acme", profile="finder-fi
         llm=llm,
         workspace_id=workspace_id,
         ontology_profile=profile,
+        enforcement=enforcement,
     )
 
 
@@ -407,13 +415,48 @@ def test_inferred_ruleset_carries_active_hash_when_stamped():
     assert ruleset.to_dict()["ontology_identity_hash"] == expected_hash
 
 
-def test_malformed_extraction_does_not_corrupt_graph_store():
-    """Fallback atomicity: when the LLM returns a malformed payload, the
+def test_strict_mode_checks_reported_endpoints() -> None:
+    from dataclasses import replace
+
+    doc = _SYNTHETIC_CORPUS[0]
+    rel = doc.expected_relationships[0]
+    reversed_rel = {**rel, "source": rel["target"], "target": rel["source"]}
+    invalid = replace(doc, expected_relationships=[reversed_rel])
+
+    store = _CapturingGraphStore()
+    pipeline = _build_pipeline(store, _CorpusLLM([invalid]), enforcement="strict")
+    rejected = pipeline.index(invalid.content)
+    assert not rejected.ok and rejected.validation_errors
+    assert not store.writes
+
+    pipeline = _build_pipeline(store, _CorpusLLM([doc]), enforcement="strict")
+    assert pipeline.index(doc.content).ok
+    reported = [
+        (edge["source"], edge["target"])
+        for write in store.writes
+        for edge in write["relationships"]
+        if edge["type"] == "REPORTED"
+    ]
+    assert reported == [(rel["source"], rel["target"])]
+
+
+def test_guided_fallback_does_not_invent_reported_edges() -> None:
+    store = _CapturingGraphStore()
+    pipeline = _build_pipeline(store, _MalformedLLM())
+    result = pipeline.index("ACME reported revenue of $42 million in Q1 2025.")
+    assert result.fallback_used and not result.ok
+    rels = [rel for write in store.writes for rel in write["relationships"]]
+    assert any(rel["type"] == "MENTIONS" for rel in rels)
+    assert all(rel["type"] != "REPORTED" for rel in rels)
+
+
+def test_malformed_extraction_does_not_corrupt_graph_store() -> None:
+    """Strict enforcement: when the LLM returns a malformed payload, the
     pipeline must surface the failure on IndexingResult and refuse to
     write partial graph state. No partial-write leak."""
 
     store = _CapturingGraphStore()
-    pipeline = _build_pipeline(store, _MalformedLLM())
+    pipeline = _build_pipeline(store, _MalformedLLM(), enforcement="strict")
 
     result = pipeline.index(
         "ACME reported revenue of $42 million in Q1 2025.",
@@ -421,11 +464,7 @@ def test_malformed_extraction_does_not_corrupt_graph_store():
     )
     payload = result.to_dict()
 
-    # The pipeline either marks ok=False or produces an empty extraction;
-    # either way the invariant is "no partial node leak from a malformed
-    # response." The exact ok/quality verdict depends on the
-    # ExtractionStrategy's error handling — we assert the load-bearing
-    # property: zero nodes/rels written.
+    assert not result.ok and not result.fallback_used
     total_nodes_written = sum(len(write["nodes"]) for write in store.writes)
     total_rels_written = sum(len(write["relationships"]) for write in store.writes)
     assert total_nodes_written == 0, (

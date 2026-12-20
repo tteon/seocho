@@ -536,24 +536,31 @@ class IndexingPipeline:
         dropped. The `erica vagans -[is also known as]-> Cornish heath` edge the
         question needed was among the 62 that vanished.
 
-        When the ontology declares exactly one relationship type, an off-ontology
-        type is folded onto it and the emitted type is preserved as `verb` (never
-        overwriting one the model set). The relation is kept and its specificity
-        moves to where the ontology said it belongs.
-
-        A no-op unless there is exactly one declared relationship to coerce onto:
-        a multi-relationship ontology keeps its existing validation, which maps
-        or rejects an unknown type per enforcement mode.
+        Only a sole Entity -> RELATED_TO -> Entity relationship is generic.
+        An ontology with one domain relationship cannot turn an unknown verb
+        into that assertion. Leave it for the configured validation policy.
+        Provenance edges keep their types even in the generic ontology.
         """
-        declared = list(getattr(self.ontology, "relationships", None) or {})
-        if len(declared) != 1:
+        declared = getattr(self.ontology, "relationships", None) or {}
+        target = "RELATED_TO"
+        generic = declared.get(target)
+        if (
+            len(declared) != 1
+            or generic is None
+            or generic.source != "Entity"
+            or generic.target != "Entity"
+            or "Entity" not in self.ontology.nodes
+        ):
             return list(rels)
-        target = declared[0]
 
         coerced: List[Dict[str, Any]] = []
         for rel in rels:
             rel_type = str(rel.get("type", "")).strip()
-            if rel_type and rel_type != target:
+            if (
+                rel_type
+                and rel_type != target
+                and rel_type not in self._PROVENANCE_REL_TYPES
+            ):
                 rel = dict(rel)
                 props = dict(rel.get("properties") or {})
                 props.setdefault("verb", rel_type)

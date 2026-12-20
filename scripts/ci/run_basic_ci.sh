@@ -13,8 +13,8 @@ git ls-files -z -- \
     'src/seocho/**/*.py' 'src/seocho/*.py' \
     'scripts/ci/*.py' | xargs -0 -r python3 -m py_compile --
 
-# Lint the whole tracked Python tree, including tests, examples and stubs.
-git ls-files -z -- '*.py' '*.pyi' | xargs -0 -r uv run ruff check --select E9,F --
+# Lint the whole tracked Python tree, including notebook code cells.
+git ls-files -z -- '*.py' '*.pyi' '*.ipynb' | xargs -0 -r uv run ruff check --select E9,F --
 
 # Incremental strict typing and broader Python lint at experiment evidence seams.
 uv run mypy --cache-dir .seocho/cache/mypy --strict --follow-imports=skip \

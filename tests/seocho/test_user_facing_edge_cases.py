@@ -276,10 +276,9 @@ class TestArtifactApprovalRace:
         final_path = tmp_path / "ws-race" / f"{artifact_id}.json"
         on_disk_text = final_path.read_text(encoding="utf-8")
         try:
-            on_disk = json.loads(on_disk_text)
+            json.loads(on_disk_text)
             corrupted_on_disk = False
         except json.JSONDecodeError:
-            on_disk = None
             corrupted_on_disk = True
 
         mid_read_crash = any(

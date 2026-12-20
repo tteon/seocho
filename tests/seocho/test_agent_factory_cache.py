@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 
-import pytest
 
 
 def test_cache_key_shape() -> None:
@@ -59,6 +58,7 @@ def test_distinct_agent_configs_get_distinct_agents() -> None:
     k1 = AgentFactoryCache.make_key(role="indexing", ontology_identity_hash="h", agent_config=cfg1)
     k2 = AgentFactoryCache.make_key(role="indexing", ontology_identity_hash="h", agent_config=cfg2)
     assert k1 != k2
+    assert cache.get_or_create(k1, object) is not cache.get_or_create(k2, object)
 
 
 def test_lru_evicts_oldest_when_full() -> None:
@@ -67,7 +67,7 @@ def test_lru_evicts_oldest_when_full() -> None:
     k1 = AgentFactoryCache.make_key(role="r", ontology_identity_hash="h1")
     k2 = AgentFactoryCache.make_key(role="r", ontology_identity_hash="h2")
     k3 = AgentFactoryCache.make_key(role="r", ontology_identity_hash="h3")
-    a1 = cache.get_or_create(k1, lambda: object())
+    cache.get_or_create(k1, object)
     a2 = cache.get_or_create(k2, lambda: object())
     a3 = cache.get_or_create(k3, lambda: object())  # evicts k1 (oldest)
 

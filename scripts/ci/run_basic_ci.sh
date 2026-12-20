@@ -7,39 +7,14 @@ cd "$ROOT_DIR"
 # Fail if the committed dependency resolution no longer matches the project.
 uv lock --check --offline
 
-py_compile_files="$(
-  git ls-files \
-    'runtime/**/*.py' \
-    'runtime/*.py' \
-    'extraction/**/*.py' \
-    'extraction/*.py' \
-    'src/seocho/**/*.py' \
-    'src/seocho/*.py' \
-    'scripts/ci/*.py'
-)"
+git ls-files -z -- \
+    'runtime/**/*.py' 'runtime/*.py' \
+    'extraction/**/*.py' 'extraction/*.py' \
+    'src/seocho/**/*.py' 'src/seocho/*.py' \
+    'scripts/ci/*.py' | xargs -0 -r python3 -m py_compile --
 
-# shellcheck disable=SC2086 # tracked repo paths here are whitespace-free.
-python3 -m py_compile $py_compile_files
-
-# Product-wide unused/undefined/redefinition checks; keep public exports explicit.
-uv run ruff check --select E9,F src/seocho runtime extraction --exclude tests --exclude "*.ipynb"
-
-uv run ruff check \
-  scripts/ci \
-  src/seocho/cli \
-  src/seocho/connectors \
-  src/seocho/e2e.py \
-  src/seocho/index/file_reader.py \
-  src/seocho/run_spec.py \
-  src/seocho/scaffold.py \
-  tests/seocho/test_connectors.py \
-  tests/seocho/test_pattern_trace_schema.py \
-  tests/seocho/test_cache_simulator.py \
-  tests/seocho/test_e2e_runner.py \
-  tests/seocho/test_run_spec.py \
-  tests/seocho/test_scaffold.py \
-  tests/seocho/test_sweep.py \
-  rust/crates/seocho-llm-conformance/python
+# Lint the whole tracked Python tree, including tests, examples and stubs.
+git ls-files -z -- '*.py' '*.pyi' | xargs -0 -r uv run ruff check --select E9,F --
 
 # Incremental strict typing and broader Python lint at experiment evidence seams.
 uv run mypy --cache-dir .seocho/cache/mypy --strict --follow-imports=skip \
@@ -76,6 +51,7 @@ uv run pytest \
   extraction/tests/test_vector_store_shim.py \
   extraction/tests/test_pipeline_canonical_engine.py \
   extraction/tests/test_api_endpoints.py \
+  extraction/tests/test_graph_loader.py \
   extraction/tests/test_graph_connector.py \
   extraction/tests/test_graph_connector_workspace.py \
   extraction/tests/test_sdk_client.py \
@@ -158,6 +134,9 @@ uv run pytest \
   tests/seocho/test_extraction_type_scoring.py \
   tests/seocho/test_ontology_subclass_ttl.py \
   tests/seocho/test_ontology_reasoner.py \
+  tests/seocho/test_ontology.py \
+  tests/seocho/test_agent_factory_cache.py \
+  tests/seocho/test_query_cache_scope.py \
   tests/seocho/test_ontology_iso704_cq.py \
   tests/seocho/test_relationship_direction.py \
   tests/seocho/test_semantic_agents_cypher_escaping.py \

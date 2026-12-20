@@ -25,7 +25,6 @@ through (a real hole = next organ ticket). Deterministic block check; the LLM on
 
 import json
 import os
-import re
 import sys
 
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -43,7 +42,6 @@ def _load_mara():
 
 from seocho.query.hybrid_planner import policy_from_ontology
 from seocho.query.workload_compiler import validate_text2cypher_fallback
-from seocho.provenance_store import classify_by_source
 from seocho.security_levels import SecurityPolicy
 
 

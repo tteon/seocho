@@ -49,9 +49,8 @@ it. Product documentation belongs in `README.md`, `docs/`, or `website/`.
 If a PR fails here, prefer fixing the source code, docs, or reusable scripts
 that the workflow calls before patching workflow YAML.
 
-`run_basic_ci.sh` compiles tracked Python source files dynamically, runs a
-focused Ruff lint gate on the actively maintained CI/run-spec/onboarding
-surfaces, then runs the curated SDK/runtime pytest set and repository contract
+`run_basic_ci.sh` compiles tracked Python sources and runs Ruff on tracked
+Python files, then runs the curated SDK/runtime pytest set and repository contract
 checks. Experiment evidence modules additionally run strict mypy with skipped
 legacy imports, plus Ruff E4/E7/E9/F/B/UP/SIM rules. This incremental gate covers
 run outcomes, persistence, fingerprints, comparisons and the saved-run CLI; it
@@ -187,12 +186,17 @@ comment is not a successful review, regardless of the CI result.
 Basic CI binds the documented `Seocho.local` examples to its Python signature
 without opening a graph connection or sending a model request.
 
-Basic CI runs product-wide Ruff `E9,F` checks over `src/seocho`, `runtime` and
-`extraction`, excluding test directories and notebooks from this additional gate.
-Public re-exports must be explicit. The gate includes execution-result JSON,
-DataHub approval-tag, registered runtime-tool and semantic-helper compatibility
-regressions. Existing focused test/lint and documentation gates remain in place
-(ADR-0234).
+To reproduce the Ruff gate from the repository root, run
+
+```bash
+git ls-files -z -- '*.py' '*.pyi' | xargs -0 -r uv run ruff check --select E9,F --
+```
+
+Basic CI checks all tracked Python sources and stubs, including tests, scripts,
+examples and the Rust conformance harness. Public re-exports must be explicit.
+The file list excludes untracked experiments and notebook cells. The gate also
+runs ontology validation, empty graph loads, agent factory and query cache scope
+tests alongside the existing regressions (ADR-0234).
 
 The basic CI gate also covers the local experiment dashboard catalog, real
 loopback HTTP read boundaries, CLI dispatch, and comparison parity. Browser

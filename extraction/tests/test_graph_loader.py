@@ -81,6 +81,7 @@ class TestGraphLoaderLoadGraph:
             # Should not raise or call session
             loader.load_graph({}, "src_1")
             loader.load_graph(None, "src_1")
+            mock_gdb.driver.return_value.session.assert_not_called()
 
     def test_load_valid_data(self):
         from ..graph_loader import GraphLoader

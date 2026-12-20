@@ -14,7 +14,7 @@ Both return data structures the notebook can pass to matplotlib.
 
 from __future__ import annotations
 
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
+from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 
 def _node_color_map(labels: Iterable[str]):

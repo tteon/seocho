@@ -69,7 +69,7 @@ def test_fuses_records_across_shapes() -> None:
 def test_one_plan_is_passthrough() -> None:
     rows = {"relationship_lookup": [{"id": "x"}], "neighbors": [], "entity_lookup": []}
     res = execute_multi_plan(
-        builder=_FakeBuilder(), executor=_FakeExecutor({"relationship_lookup": [{"id": "x"}], "neighbors": [], "entity_lookup": []}),
+        builder=_FakeBuilder(), executor=_FakeExecutor(rows),
         question="q", intent_data={},
     )
     assert res.fused_from == 1

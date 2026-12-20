@@ -207,7 +207,7 @@ def m7_governed_golden_record():
 
 def main() -> int:
     print(__doc__.split("\n\n")[0])
-    print(f"\nLIVE DozerDB; fan-out depts -> DBs: " + ", ".join(f"{d}={DEPT_DB[d]}" for d in DEPARTMENTS))
+    print("\nLIVE DozerDB; fan-out depts -> DBs: " + ", ".join(f"{d}={DEPT_DB[d]}" for d in DEPARTMENTS))
     if not boot():
         print("FATAL: throwaway DozerDB not ready", file=sys.stderr); subprocess.run(["docker", "rm", "-f", CONTAINER]); return 1
     try:

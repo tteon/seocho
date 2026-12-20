@@ -9,7 +9,7 @@ a workspace_id parameter.
 
 from __future__ import annotations
 
-from typing import Any, Dict
+from typing import Any
 
 
 def _build_store():

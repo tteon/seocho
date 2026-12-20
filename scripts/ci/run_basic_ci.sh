@@ -169,6 +169,7 @@ uv run pytest \
   tests/seocho/test_scaffold.py \
   tests/seocho/test_ontology_enforcement.py \
   tests/seocho/test_generic_label_coercion.py \
+  extraction/tests/test_indexing_contract_regression.py \
   tests/seocho/test_generic_relationship_coercion.py \
   tests/seocho/test_extraction_split_retry.py \
   tests/seocho/test_run_template.py \

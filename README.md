@@ -83,6 +83,7 @@ For server deployments see [graph selection and the optional FIBO profile](QUICK
 
 | I want to… | Start here | What I need |
 |---|---|---|
+| Explain a relationship and test a competing path | [Helpdesk example](examples/reviewed_inference.py) · [How it works](docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#infer-a-relationship-and-check-alternatives) | The checkout above |
 | Reuse a reviewed report | [Python example](examples/verified_report.py) | The checkout above |
 | Follow a correction back to its source | [Memory example](#see-a-correction-take-effect) | The checkout above |
 | Use NVIDIA Auto Ontology | [Import audit and metric adapter](examples/auto_ontology/README.md) | AO server dependencies for the audit, PostgreSQL for the metric sample |

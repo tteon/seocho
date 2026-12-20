@@ -188,12 +188,7 @@ extend-exclude = [
 ]
 
 [tool.ruff.lint]
-select = [
-    "F401",  # unused imports
-    "F811",  # redefined while unused
-    "F841",  # unused local variables
-    "F541",  # f-string without placeholders
-]
+select = ["E9", "F"]
 
 [tool.setuptools]
 include-package-data = false

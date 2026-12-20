@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from copy import deepcopy
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Dict, List
 
 from seocho import Ontology
 from seocho.ontology_serialization import (

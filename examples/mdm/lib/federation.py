@@ -24,7 +24,7 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List
 
 OUTPUTS_DIR = Path(__file__).resolve().parents[1] / "outputs"
 MODE_FILE = "mode.json"

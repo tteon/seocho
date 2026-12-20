@@ -142,11 +142,15 @@ def test_role_does_not_leak_between_builds(ontology):
     builder.build(intent="relationship_lookup", anchor_entity="Payments API",
                   anchor_label="System", target_label="Decision",
                   relationship_type="APPLIES_TO", workspace_id="w", limit=20)
-    _, second = builder.build(intent="relationship_lookup",
-                              anchor_entity="Retry Standard v2",
-                              anchor_label="Decision", target_label="System",
-                              relationship_type="APPLIES_TO",
-                              workspace_id="w", limit=20), None
+    builder.build(
+        intent="relationship_lookup",
+        anchor_entity="Retry Standard v2",
+        anchor_label="Decision",
+        target_label="System",
+        relationship_type="APPLIES_TO",
+        workspace_id="w",
+        limit=20,
+    )
     assert builder.anchor_role != "target", (
         "a derived role from an earlier build leaked into a later one"
     )

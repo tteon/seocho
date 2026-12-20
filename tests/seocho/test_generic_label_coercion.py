@@ -25,7 +25,6 @@ belongs.
 
 from __future__ import annotations
 
-import pytest
 
 from seocho import NodeDef, Ontology, P, RelDef
 from seocho.index.pipeline import IndexingPipeline

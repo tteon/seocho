@@ -6,10 +6,16 @@ held-out test rather than being tuned to its own test set."""
 import importlib.util, json, os, sys
 _ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 sys.path.insert(0, os.path.join(_ROOT, "src"))
-for name in ["matrix:e2e_arm_organ_matrix", "med:e2e_arm_organ_medical", "mi:index_graphrag_medical"]:
-    alias, fn = name.split(":")
+modules = {}
+for alias, fn in [
+    ("matrix", "e2e_arm_organ_matrix"),
+    ("med", "e2e_arm_organ_medical"),
+    ("mi", "index_graphrag_medical"),
+]:
     spec = importlib.util.spec_from_file_location(alias, os.path.join(_ROOT, "scripts", "agentos", fn + ".py"))
-    globals()[alias] = importlib.util.module_from_spec(spec); spec.loader.exec_module(globals()[alias])
+    modules[alias] = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(modules[alias])
+matrix, med, mi = modules["matrix"], modules["med"], modules["mi"]
 matrix._load_mara()
 from seocho import Seocho
 from seocho.query.arm_config import ArmConfig

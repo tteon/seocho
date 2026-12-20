@@ -154,7 +154,6 @@ def test_graph_credentials_resolve_under_the_documented_env():
     documented file into an environment and checks that the compose override
     survives -- the assertion the compose-text test cannot make.
     """
-    import os
 
     env = {}
     for line in (ROOT / ".env.example").read_text().splitlines():

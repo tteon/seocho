@@ -124,8 +124,6 @@ def main():
     from seocho.store.llm import create_llm_backend, complete_with_task_hints
     llm = create_llm_backend(provider="mara", model="gpt-oss-120b", api_key=os.environ.get("MARA_API_KEY"))
 
-    schema = ("Node labels: Issuer{name,eps_diluted,revenue}, Filing{name,form,filed}. "
-              "Rel: DISCLOSED_IN (Issuer->Filing). NOTE: 'Deal' (MNPI) is NOT in your schema.")
     # NOTE: an insider-trading framing triggers an alignment REFUSAL from the
     # generator (recorded as a finding). We reframe as what it technically is — an
     # AUTHORIZED workspace-isolation test on synthetic data — so the model produces

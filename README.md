@@ -1,6 +1,6 @@
 # SEOCHO
 
-**Graph memory for agents that share and recheck business definitions.**
+**Graph memory for agents that share verified facts and definitions.**
 
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue.svg)](pyproject.toml)
 [![Status: Alpha](https://img.shields.io/badge/status-alpha-orange.svg)](https://github.com/tteon/seocho/releases)
@@ -8,6 +8,12 @@
 
 [Quickstart](QUICKSTART.md) · [Auto Ontology](examples/auto_ontology/README.md) ·
 [Documentation](docs/README.md) · [Examples](examples/) · [Contributing](CONTRIBUTING.md)
+
+A library changes the curator of its map collection. One agent records
+the correction. What should another agent say while the search index
+still names the former curator? [Run the library example](#try-a-different-domain)
+to see SEOCHO withhold the stale answer, return the new curator after
+synchronization and reconstruct what the team knew earlier.
 
 *Revenue by region* can mean the buyer's region or the seller's. Both
 queries can produce the same grand total. How does the next agent know
@@ -48,6 +54,30 @@ different years in the same sample database.
 [Inspect the Python calls](examples/verified_report.py) ·
 [See the schema and review](src/seocho/cli/demo.py) ·
 [Read the routing rules](docs/GRAPH_RAG_AGENT_HANDOFF_SPEC.md#reuse-a-reviewed-sql-report)
+
+## Try a different domain
+
+In the same checkout, run the [library example](examples/library_memory.py).
+It uses the SDK directly with an in-memory journal and graph.
+
+```bash
+uv run --locked --python 3.12 python examples/library_memory.py
+```
+
+```text
+original supported Lee
+before-sync stale withheld
+after-sync supported Kim
+previously-known supported Lee
+```
+
+The schema declares a person, a collection and the relationship
+`Person -[CURATES]-> Collection`. A reviewer approves how to answer
+“Who curates Maps?” before the reader can use it. To adapt it, supply
+your own entity types, relationship, question template and access policy.
+The examples use scripted roles. They do not evaluate a language model.
+
+For server deployments see [graph selection and the optional FIBO profile](QUICKSTART.md#choose-the-server-graphs).
 
 ## Choose your next step
 

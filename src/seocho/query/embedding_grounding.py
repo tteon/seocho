@@ -23,6 +23,14 @@ try:
 except ImportError:
     _native_scores = None
 
+try:
+    from seocho_core._native import CandidateMatrix as _CandidateMatrix
+except ImportError:  # Includes older installations with only score_candidates.
+    _CandidateMatrix = None
+
+# At most one additional 8 MiB vector buffer per scorer, including norms.
+_MAX_MATRIX_VALUES = (8 * 1024 * 1024) // 8
+
 # embed_fn: a batch embedder — list[str] -> list[list[float]].
 EmbedFn = Callable[[Sequence[str]], List[List[float]]]
 
@@ -47,6 +55,7 @@ class EmbeddingScorer:
     def __init__(self, embed_fn: EmbedFn) -> None:
         self._embed_fn = embed_fn
         self._cache: Dict[str, List[float]] = {}
+        self._matrix = None
 
     def _vec(self, text: str) -> List[float]:
         if text not in self._cache:
@@ -67,8 +76,26 @@ class EmbeddingScorer:
         vectors = [self._vec(candidates[i]) for i in present]
         if not query or any(len(v) != len(query) for v in vectors):
             raise ValueError("invalid embedding dimension")
-        raw = (_native_scores(query, vectors) if _native_scores is not None
-               else [_cosine(query, v) for v in vectors])
+        if _native_scores is None:
+            raw = [_cosine(query, v) for v in vectors]
+        elif (_CandidateMatrix is not None and len(present) >= 64
+              and (len(query) + 1) * len(present) <= _MAX_MATRIX_VALUES):
+            # Use one local snapshot across GIL releases. Duplicate labels retain
+            # their positions. The embedder and text cache belong to this scorer.
+            key = tuple(candidates[i] for i in present)
+            snapshot = self._matrix
+            if snapshot is None or snapshot[0] != key:
+                # A changing candidate list should only pay the one-shot cost.
+                self._matrix = (key, None)
+                raw = _native_scores(query, vectors)
+            else:
+                matrix = snapshot[1]
+                if matrix is None:
+                    matrix = _CandidateMatrix(vectors)
+                    self._matrix = (key, matrix)
+                raw = matrix.scores(query)
+        else:
+            raw = _native_scores(query, vectors)
         for i, value in zip(present, raw, strict=True):
             if not math.isfinite(value):
                 raise ValueError("invalid embedding score")

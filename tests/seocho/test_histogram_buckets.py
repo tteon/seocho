@@ -22,11 +22,13 @@ instrument gets sensible buckets by declaring one.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import pytest
 
 from seocho.metrics import METRIC_SPECS, build_histogram_views, enable_metrics
 
-pytest.importorskip("opentelemetry.sdk.metrics")
+InMemoryMetricReader = pytest.importorskip("opentelemetry.sdk.metrics.export").InMemoryMetricReader
 
 
 def _view_units() -> set:
@@ -71,10 +73,11 @@ def _bucket_for(reader, metric_name: str, value: float):
 
 
 @pytest.fixture
-def reader():
-    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
-
-    return InMemoryMetricReader()
+def reader() -> Iterator[InMemoryMetricReader]:
+    try:
+        yield InMemoryMetricReader()
+    finally:
+        enable_metrics(backend="none")
 
 
 def test_time_to_first_token_lands_in_a_sub_second_bucket(reader):

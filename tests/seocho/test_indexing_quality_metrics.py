@@ -20,21 +20,24 @@ also attacker-reachable: document text → LLM → node label → metric attribu
 
 from __future__ import annotations
 
-import pytest
+from collections.abc import Iterator
 
-pytest.importorskip("opentelemetry.sdk.metrics")
+import pytest
 
 from seocho.index import quality_metrics
 from seocho.metrics import METRIC_SPECS, enable_metrics
 
+InMemoryMetricReader = pytest.importorskip("opentelemetry.sdk.metrics.export").InMemoryMetricReader
+
 
 @pytest.fixture
-def reader():
-    from opentelemetry.sdk.metrics.export import InMemoryMetricReader
-
+def reader() -> Iterator[InMemoryMetricReader]:
     reader = InMemoryMetricReader()
     enable_metrics(backend="otlp", reader=reader)
-    return reader
+    try:
+        yield reader
+    finally:
+        enable_metrics(backend="none")
 
 
 def _points(reader, name: str):

@@ -678,6 +678,15 @@ report store or execute it on the strength of a confirmation. Close the
 slot on cancellation, expiry or phase change. Avoid logging or persisting
 the slot, its evidence references and its contents.
 
+Hosts with an optional wait before the first submission can call
+`submission_window(turns_left=..., tools_left=..., can_submit=..., blocked=..., needs_clarification=...)`.
+Include the current decision in both budgets. `continue` leaves the host
+policy in charge. On the last opportunity `offer_submit` permits the host
+to drop just its optional delay. A blocked reply, outstanding question,
+unavailable tool or exhausted budget returns `stop` at that boundary.
+The host still checks the tool arguments, permitted SQL and result.
+This helper never confirms an answer or submits one.
+
 For additional context, use `select_evidence(ranked, visible)` with up to
 six distinct visible IDs. Supply a scoped `dependencies` reader only for
 questions that need linked definitions. At most three lexical anchors

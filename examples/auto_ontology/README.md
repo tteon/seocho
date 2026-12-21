@@ -311,3 +311,79 @@ alternative lacked at least one table across all captured candidates and
 visible names. Otherwise `not_shown` leaves the cause open. Coverage alone
 cannot establish why a result was omitted or whether the SQL was correct.
 Keep the captures local because names and episode identifiers can be sensitive.
+
+## Offer a semantic report
+
+This optional SDK adapter is experimental. It requires an independent host
+choice for model requests. Keep it out of autonomous production dispatch.
+
+A delivery can leave East and arrive in West. For June the fixture has four
+departures from East and one arrival there. Both roles count five parcels in
+total. A request for "region" needs clarification.
+
+Keep the native export, database connection, policy, role definitions and
+review records in the host. The agent sees only a function schema and approved
+results. This SDK path uses one current native export. Use the import audit
+above when an Ossie conversion also needs reconciliation.
+
+1. Authorize the workspace and database. On every operation open a fresh,
+   read-only, repeatable-read PostgreSQL transaction with scoped privileges,
+   a trusted search path and a timeout. Supply the matching current
+   `AutoOntologyCatalog` and host-approved `Field` and `Sum` mappings to
+   `Registry.bind`. It checks physical FK roles and separately declared
+   business roles. The latter need enabled, verified evidence on every pair.
+   The compiler checks for missing matches across the authorized fact set.
+2. Resolve an explicit path per field with `report_paths.resolve`. Have one
+   agent propose the plan and another approve it through `Handoff`. Sync
+   after each write. Register the resulting key, plan, output types and
+   allowed region values as an `ApprovedReport`. Keep publishable labels
+   free of physical names. Include required tenant filters in each plan
+   and enforce tenant access in the database as well.
+3. Bind a new `SemanticReports` to the authenticated reader, router, snapshot
+   factory and permitted reports. Send only the output of `schema()` when
+   available. Discard the menu when the request ends. Never bind the host
+   object directly as a model tool.
+
+```python
+# Trusted, structured host request
+result = reports.query(
+    metric="completed_deliveries", dimension="pickup_region", period="june"
+)
+
+# Model-generated JSON goes through invoke. Only the host chooses the
+# confirmed record from an independent user action or structured request.
+pending = reports.invoke(arguments)
+assert pending == {"status": "confirmation_required"}
+result = reports.invoke(arguments, confirmed=user_selection)
+```
+
+A malformed request, mismatched confirmation or revoked approval yields
+`{"error": "report_unavailable"}`. A proposal alone has no data access.
+The menu enumerates individual labels. The host checks the full combination.
+Do not echo raw tool arguments, errors or private receipt contents.
+The optional `fill_roles` helper preserves existing allowed suggestions and
+fills unused pair slots in caller-supplied rank order. It never grants access.
+
+### Run the fixture
+
+The [executable example](../../tests/seocho/test_semantic_reports.py) includes
+the host setup, an independent author and checker, two
+consumers and a fixed projection. The default tests need no database.
+
+```sh
+uv run --locked --extra ci pytest -q tests/seocho/test_semantic_reports.py
+```
+
+For the optional integration test create a **new disposable PostgreSQL
+database** named `semantic_fixture`. Set `SEOCHO_SEMANTIC_TEST_DSN` to its
+connection string with credentials supplied separately. Run from the checkout.
+
+```sh
+psql "$SEOCHO_SEMANTIC_TEST_DSN" -v ON_ERROR_STOP=1 -f tests/seocho/fixtures/semantic/deliveries.sql
+uv run --locked --extra ci --extra postgres pytest -q tests/seocho/test_semantic_reports.py
+```
+
+The fixture deliberately includes a second tenant with overlapping IDs.
+The test reads a synthetic native export and real PostgreSQL catalogs.
+It does not start an Auto Ontology server. Dispose of the test service
+afterward. A row cap cannot bound the cost of checking every match.

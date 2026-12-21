@@ -2,6 +2,9 @@
 
 ## 2026-12-21
 
+- [Proposed] [ADR-0252](ADR-0252-semantic-reports.md)
+  - confirm the chosen role independently before releasing an approved aggregate
+
 - [Proposed] [ADR-0251](ADR-0251-ontology-tools.md)
   - pin a vocabulary version separately from validating a graph or reading a term
 

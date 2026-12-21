@@ -48,11 +48,11 @@ class DataCollector:
                 return []
             logger.info("Loading dataset from %s...", self.dataset_url)
             try:
-                from datasets import load_dataset
-
                 if "hf://datasets/" in self.dataset_url:
                     df = pd.read_parquet(self.dataset_url)
                 else:
+                    from datasets import load_dataset
+
                     ds = load_dataset(self.dataset_url, split="train")
                     df = ds.to_pandas()
 

@@ -1,3 +1,5 @@
+import sys
+
 from ..collector import DataCollector
 
 
@@ -12,6 +14,7 @@ def test_data_collector():
 def test_collector_keeps_all_domains_by_default(monkeypatch):
     import pandas as pd
 
+    monkeypatch.setitem(sys.modules, "datasets", None)
     monkeypatch.setenv("BENCHMARK_DATASET_URL", "hf://datasets/example/records.parquet")
     records = pd.DataFrame(
         [

@@ -360,14 +360,17 @@ Teams can keep ontology files in git:
 
 ```python
 from seocho import Ontology, Seocho
+from seocho.domains import compose_domain
 
-ontology = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
+draft = compose_domain("manufacturing", include=["sosa", "qudt"])
+draft.ontology.to_jsonld("plant.jsonld")
+ontology = Ontology.from_jsonld("plant.jsonld")
 
 client = Seocho.from_indexing_design(
-    "examples/indexing_designs/lpg_finance_provenance.yaml",
+    "examples/indexing_designs/lpg_manufacturing_provenance.yaml",
     ontology=ontology,
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-dev",
+    workspace_id="plant-dev",
 )
 ```
 

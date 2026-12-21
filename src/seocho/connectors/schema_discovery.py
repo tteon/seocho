@@ -103,7 +103,7 @@ def discover_database_schema(session: Any, *, sample: int = 1000) -> dict[str, A
         **result,
         "observations": observations,
         "errors": errors,
-        "note": "Observed mandatory/type statistics are not FIBO axioms. Metadata may be sampled or privilege-limited.",
+        "note": "Observed mandatory/type statistics are not ontology axioms. Metadata may be sampled or privilege-limited.",
     }
 
 

@@ -93,6 +93,16 @@ const fileMappings = [
       '> *Source mirrored from `seocho/docs/PYTHON_INTERFACE_QUICKSTART.md`*\n\n',
   },
   {
+    src: 'docs/ONTOLOGY_MODULES.md',
+    dest: 'ontology_modules.md',
+    frontmatter:
+      '---\n' +
+      'title: Ontology modules\n' +
+      'description: Compose a draft from selected vocabulary terms and review its connections.\n' +
+      '---\n\n' +
+      '> *Source mirrored from `seocho/docs/ONTOLOGY_MODULES.md`*\n\n',
+  },
+  {
     src: 'docs/FILES_AND_ARTIFACTS.md',
     dest: 'files_and_artifacts.md',
     frontmatter:
@@ -276,6 +286,8 @@ const routeReplacements = new Map([
   ['(RUNTIME_DEPLOYMENT.md)', '(/docs/runtime_deployment/)'],
   ['(docs/APPLY_YOUR_DATA.md)', '(/docs/apply_your_data/)'],
   ['(docs/CONNECTORS.md)', '(/docs/connectors/)'],
+  [`(${SOURCE_BLOB_BASE}docs/ONTOLOGY_MODULES.md)`, '(/docs/ontology_modules/)'],
+  ['(ONTOLOGY_MODULES.md)', '(/docs/ontology_modules/)'],
   ['(docs/PYTHON_INTERFACE_QUICKSTART.md)', '(/docs/python_sdk/)'],
   ['(docs/FILES_AND_ARTIFACTS.md)', '(/docs/files_and_artifacts/)'],
   ['(docs/RUN_SPECS.md)', '(/docs/run_specs/)'],
@@ -333,20 +345,20 @@ const routeReplacements = new Map([
   ['(../examples/agent_memory/receipt.py)', `(${SOURCE_BLOB_BASE}examples/agent_memory/receipt.py)`],
   ['(../examples/agent_designs/)', `(${SOURCE_TREE_BASE}examples/agent_designs)`],
   ['(../examples/indexing_designs/)', `(${SOURCE_TREE_BASE}examples/indexing_designs)`],
-  ['(../examples/agent_designs/planning_multi_agent_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/planning_multi_agent_finance.yaml)`],
-  ['(../examples/agent_designs/reflection_chain_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/reflection_chain_finance.yaml)`],
-  ['(../examples/agent_designs/memory_tool_use_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/memory_tool_use_finance.yaml)`],
-  ['(../examples/indexing_designs/lpg_finance_provenance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/lpg_finance_provenance.yaml)`],
-  ['(../examples/indexing_designs/rdf_deductive_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/rdf_deductive_finance.yaml)`],
-  ['(../examples/indexing_designs/hybrid_inquiry_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/hybrid_inquiry_finance.yaml)`],
+  ['(../examples/agent_designs/planning_multi_agent_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/planning_multi_agent_manufacturing.yaml)`],
+  ['(../examples/agent_designs/reflection_chain_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/reflection_chain_manufacturing.yaml)`],
+  ['(../examples/agent_designs/memory_tool_use_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/memory_tool_use_manufacturing.yaml)`],
+  ['(../examples/indexing_designs/lpg_manufacturing_provenance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/lpg_manufacturing_provenance.yaml)`],
+  ['(../examples/indexing_designs/rdf_deductive_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/rdf_deductive_manufacturing.yaml)`],
+  ['(../examples/indexing_designs/hybrid_inquiry_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/hybrid_inquiry_manufacturing.yaml)`],
   ['(/tmp/seocho-land-finder-e2e/examples/agent_designs)', `(${SOURCE_TREE_BASE}examples/agent_designs)`],
   ['(/tmp/seocho-land-finder-e2e/examples/indexing_designs)', `(${SOURCE_TREE_BASE}examples/indexing_designs)`],
-  ['(/tmp/seocho-land-finder-e2e/examples/agent_designs/planning_multi_agent_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/planning_multi_agent_finance.yaml)`],
-  ['(/tmp/seocho-land-finder-e2e/examples/agent_designs/reflection_chain_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/reflection_chain_finance.yaml)`],
-  ['(/tmp/seocho-land-finder-e2e/examples/agent_designs/memory_tool_use_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/memory_tool_use_finance.yaml)`],
-  ['(/tmp/seocho-land-finder-e2e/examples/indexing_designs/lpg_finance_provenance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/lpg_finance_provenance.yaml)`],
-  ['(/tmp/seocho-land-finder-e2e/examples/indexing_designs/rdf_deductive_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/rdf_deductive_finance.yaml)`],
-  ['(/tmp/seocho-land-finder-e2e/examples/indexing_designs/hybrid_inquiry_finance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/hybrid_inquiry_finance.yaml)`],
+  ['(/tmp/seocho-land-finder-e2e/examples/agent_designs/planning_multi_agent_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/planning_multi_agent_manufacturing.yaml)`],
+  ['(/tmp/seocho-land-finder-e2e/examples/agent_designs/reflection_chain_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/reflection_chain_manufacturing.yaml)`],
+  ['(/tmp/seocho-land-finder-e2e/examples/agent_designs/memory_tool_use_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/agent_designs/memory_tool_use_manufacturing.yaml)`],
+  ['(/tmp/seocho-land-finder-e2e/examples/indexing_designs/lpg_manufacturing_provenance.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/lpg_manufacturing_provenance.yaml)`],
+  ['(/tmp/seocho-land-finder-e2e/examples/indexing_designs/rdf_deductive_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/rdf_deductive_manufacturing.yaml)`],
+  ['(/tmp/seocho-land-finder-e2e/examples/indexing_designs/hybrid_inquiry_manufacturing.yaml)', `(${SOURCE_BLOB_BASE}examples/indexing_designs/hybrid_inquiry_manufacturing.yaml)`],
 ]);
 
 function rewriteWebsiteRoutes(content) {

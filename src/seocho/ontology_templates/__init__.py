@@ -5,8 +5,6 @@ schema instead of a blank page. Templates are ordinary native documents —
 cloning returns a draft (never persists on its own), and the draft flows
 into ``ontology check`` / ``create`` like any import.
 
-Curation rule: a template only enters this registry once it has carried a
-real workload in this repository — these are not speculative domain packs.
 """
 
 from __future__ import annotations
@@ -14,15 +12,15 @@ from __future__ import annotations
 from importlib import resources
 from typing import Any, Dict, List
 
+from ..domains.catalog import CATALOG, DOMAINS
+
 TEMPLATES: Dict[str, str] = {
     # name -> one-line description shown by `seocho ontology templates`
     "quickstart": "Minimal company/person/product schema (the seocho run quickstart).",
-    "finance-aml": "FinBench-style AML graph: accounts, transfers, ownership, "
-                   "channels — the schema behind the agent<->database study.",
-    "finance-compliance": "Regulators, regulations, incidents, controls, policies "
-                          "— the finance-compliance example's schema.",
+    **{name: CATALOG[keys[0]].title for name, keys in DOMAINS.items()},
 }
 
+# Preserve explicit requests for earlier adapters without featuring them as defaults.
 _FILES = {
     "quickstart": "quickstart.yaml",
     "finance-aml": "finance_aml.yaml",
@@ -38,6 +36,11 @@ def list_templates() -> List[Dict[str, str]]:
 def load_template(name: str) -> Dict[str, Any]:
     """Return the template's native document. Raises KeyError on unknown names."""
     import yaml
+
+    if name in DOMAINS:
+        from ..domains import compose_domain
+
+        return compose_domain(name).ontology.to_dict()
 
     filename = _FILES.get(name)
     if filename is None:

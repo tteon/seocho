@@ -15,7 +15,7 @@ Quick start::
         nodes={
             "Company": NodeDef(
                 description="A registered business entity",
-                properties={"name": P(str, unique=True), "ticker": P(str, index=True)},
+                properties={"name": P(str, unique=True), "location": P(str, index=True)},
             ),
             "Person": NodeDef(
                 description="An individual",
@@ -124,7 +124,7 @@ class Property:
 
         name = Property(str, unique=True)
         age = Property(int, required=True, description="Age in years")
-        rating = Property(str, enum=["buy", "hold", "sell"])
+        state = Property(str, enum=["running", "idle", "offline"])
         score = Property(float, value_range=(0.0, 1.0))
     """
 
@@ -185,8 +185,8 @@ class NodeDef:
     # real-world entity. When set, identity is the tuple — not the first
     # ``unique=True`` property. This is the "distinguishing point" for
     # dimension-bearing entities: two documents that both mention a
-    # "Total revenue" FinancialMetric are the same node only when their
-    # (name, company, year) match, instead of collapsing on name alone.
+    # "Temperature" observation describe the same node only when their
+    # (name, sensor, time) match, instead of collapsing on name alone.
     # Empty == legacy behavior (single unique property / id is the key).
     identity_keys: List[str] = field(default_factory=list)
     # seocho-zfe D2-2: when True, this type's entities are the SAME real entity
@@ -212,6 +212,39 @@ class NodeDef:
             return list(self.identity_keys)
         unique = self.unique_properties
         return unique[:1]
+
+    def validate_identity_keys(self, label: str) -> None:
+        """Reject incomplete identities before composing or applying a schema."""
+        keys = self.identity_keys
+        if (
+            not isinstance(keys, (list, tuple))
+            or any(not isinstance(k, str) or k not in self.properties for k in keys)
+            or len(set(keys)) != len(keys)
+        ):
+            raise ValueError(f"Invalid identity keys for {label}")
+
+    def uniqueness_constraints(self, label: str, *, workspace_scoped: bool = False) -> List[str]:
+        """Build the same uniqueness rules for SDK writes and staged extraction."""
+        groups: List[Tuple[str, List[str]]] = []
+        # A name can be shared across sensors. Only the entire declared tuple
+        # identifies an observation, even if name also carries a unique flag.
+        keys = self.identity_keys
+        if keys and (len(keys) > 1 or keys[0] in self.properties):
+            groups.append(("identity", keys))
+        groups.extend((key, [key]) for key in self.unique_properties if key not in keys)
+
+        statements = []
+        for name, members in groups:
+            columns = [f"n.{key}" for key in members]
+            if workspace_scoped:
+                columns.insert(0, "n._workspace_id")
+                name += "_workspace"
+            target = columns[0] if len(columns) == 1 else f"({', '.join(columns)})"
+            statements.append(
+                f"CREATE CONSTRAINT constraint_{label}_{name}_unique IF NOT EXISTS "
+                f"FOR (n:{label}) REQUIRE {target} IS UNIQUE"
+            )
+        return statements
 
     @property
     def indexed_properties(self) -> List[str]:
@@ -363,9 +396,9 @@ class Ontology:
 
         Expected YAML structure::
 
-            graph_type: financial
+            graph_type: organization
             version: "1.0.0"
-            description: "Financial entity schema"
+            description: "Organization directory"
             nodes:
               Company:
                 description: "A registered business"
@@ -374,9 +407,14 @@ class Ontology:
                   name:
                     type: STRING
                     constraint: UNIQUE
-                  ticker:
+                  location:
                     type: STRING
                     index: true
+              Person:
+                properties:
+                  name:
+                    type: STRING
+                    constraint: UNIQUE
             relationships:
               WORKS_AT:
                 source: Person
@@ -577,9 +615,9 @@ class Ontology:
 
             {
               "@context": { ... },
-              "@id": "seocho:financial",
+              "@id": "seocho:organization",
               "@type": "seocho:Ontology",
-              "name": "financial",
+              "name": "organization",
               "version": "1.0.0",
               "nodes": {
                 "Company": {
@@ -1444,7 +1482,7 @@ class Ontology:
                     "direction": "outgoing",
                     "cardinality": "MANY_TO_ONE",
                     "safe": True,
-                    "fields": {"company_name": "name", "company_ticker": "ticker"},
+                    "fields": {"company_name": "name", "company_location": "location"},
                   }
                 ]
               }
@@ -1779,8 +1817,9 @@ class Ontology:
             "count",
             "list_all",
         ]
-        if self._supports_financial_metric_queries():
-            deterministic_intents.extend(["financial_metric_lookup", "financial_metric_delta"])
+        from ..domains import filings
+
+        deterministic_intents.extend(filings.supported_intents(self))
         return {
             "ontology_name": self.name,
             "package_id": self.package_id,
@@ -1833,40 +1872,7 @@ class Ontology:
         """Generate Cypher CREATE CONSTRAINT / CREATE INDEX statements."""
         stmts: List[str] = []
         for label, nd in self.nodes.items():
-            # seocho-uxs: when a composite identity is declared, the identity
-            # is the TUPLE — a per-property UNIQUE on a member (e.g. name)
-            # would wrongly reject two distinct entities that share that
-            # member (PTC's vs Tesla's "Total revenue"). Emit one composite
-            # uniqueness constraint over the identity members instead, and
-            # skip the per-member UNIQUE.
-            identity = set(nd.identity_keys)
-            if len(nd.identity_keys) == 1:
-                # A single identity key IS the identity, so it takes a plain
-                # UNIQUE. Previously the composite branch needed >1 key and the
-                # per-property branch skipped anything in `identity`, so a class
-                # with exactly one identity key got no constraint at all --
-                # silently, and precisely for the property the writer dedupes on.
-                (only,) = nd.identity_keys
-                if only in nd.properties:
-                    if workspace_scoped:
-                        stmts.append(f"CREATE CONSTRAINT constraint_{label}_identity_workspace_unique IF NOT EXISTS FOR (n:{label}) REQUIRE (n._workspace_id, n.{only}) IS UNIQUE")
-                    else:
-                        stmts.append(f"CREATE CONSTRAINT constraint_{label}_identity_unique IF NOT EXISTS FOR (n:{label}) REQUIRE n.{only} IS UNIQUE")
-            if len(nd.identity_keys) > 1:
-                props = ", ".join(["n._workspace_id", *[f"n.{k}" for k in nd.identity_keys]]) if workspace_scoped else ", ".join(f"n.{k}" for k in nd.identity_keys)
-                cname = f"constraint_{label}_identity_workspace_unique" if workspace_scoped else f"constraint_{label}_identity_unique"
-                stmts.append(
-                    f"CREATE CONSTRAINT {cname} IF NOT EXISTS "
-                    f"FOR (n:{label}) REQUIRE ({props}) IS UNIQUE"
-                )
-            for pname, p in nd.properties.items():
-                if p.unique and pname not in identity:
-                    cname = f"constraint_{label}_{pname}_workspace_unique" if workspace_scoped else f"constraint_{label}_{pname}_unique"
-                    props = f"(n._workspace_id, n.{pname})" if workspace_scoped else f"n.{pname}"
-                    stmts.append(
-                        f"CREATE CONSTRAINT {cname} IF NOT EXISTS "
-                        f"FOR (n:{label}) REQUIRE {props} IS UNIQUE"
-                    )
+            stmts.extend(nd.uniqueness_constraints(label, workspace_scoped=workspace_scoped))
             for pname, p in nd.properties.items():
                 if p.index and not p.unique:
                     iname = f"index_{label}_{pname}"
@@ -2381,14 +2387,6 @@ class Ontology:
             f"deterministic_intents=[{deterministic_intents}]"
         )
 
-    def _supports_financial_metric_queries(self) -> bool:
-        if "Company" not in self.nodes or "FinancialMetric" not in self.nodes:
-            return False
-        for rel in self.relationships.values():
-            if rel.source == "Company" and rel.target == "FinancialMetric":
-                return True
-        return False
-
     # ------------------------------------------------------------------
     # Merge
     # ------------------------------------------------------------------
@@ -2425,9 +2423,9 @@ class Ontology:
 
         Example::
 
-            finance = Ontology.from_jsonld("finance.jsonld")
+            catalog = Ontology.from_jsonld("catalog.jsonld")
             legal = Ontology.from_jsonld("legal.jsonld")
-            combined = finance.merge(legal)
+            combined = catalog.merge(legal)
             combined.to_jsonld("combined.jsonld")
         """
         merged_name = name or f"{self.name}+{other.name}"
@@ -2494,8 +2492,8 @@ class Ontology:
 
         Example::
 
-            base       = Ontology.from_ttl("fibo_base.ttl")
-            extension  = Ontology.from_ttl("fibo_fbc.ttl")
+            base       = Ontology.from_ttl("production.ttl")
+            extension  = Ontology.from_ttl("sensors.ttl")
             restricted = Ontology.from_ttl("restricted.ttl")
             composed = base.merge(extension).subtract(restricted)
             # or use the operator form:

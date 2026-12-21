@@ -41,6 +41,8 @@ def ontology_from_jsonld_dict(
                     required=pd.get("required", False),
                     description=pd.get("description", ""),
                     aliases=pd.get("aliases", []),
+                    enum=pd.get("enum"),
+                    value_range=tuple(pd["range"]) if pd.get("range") is not None else None,
                 )
             else:
                 raw = str(pd).upper()
@@ -56,6 +58,8 @@ def ontology_from_jsonld_dict(
             properties=props,
             aliases=nd.get("aliases", []),
             broader=nd.get("broader", []),
+            identity_keys=list(nd.get("identity_keys") or nd.get("identityKeys") or []),
+            cross_source_unique=bool(nd.get("cross_source_unique", nd.get("crossSourceUnique", False))),
             same_as=nd.get("sameAs") or nd.get("same_as"),
         )
 
@@ -87,6 +91,11 @@ def ontology_from_jsonld_dict(
             cardinality=rd.get("cardinality", "MANY_TO_MANY"),
             properties=rprops,
             aliases=rd.get("aliases", []),
+            source_role=rd.get("sourceRole") or rd.get("source_role") or "",
+            target_role=rd.get("targetRole") or rd.get("target_role") or "",
+            source_phrases=list(rd.get("sourcePhrases") or rd.get("source_phrases") or []),
+            target_phrases=list(rd.get("targetPhrases") or rd.get("target_phrases") or []),
+            degree_hint=dict(rd.get("degreeHint") or rd.get("degree_hint") or {}),
             same_as=rd.get("sameAs") or rd.get("same_as"),
         )
 
@@ -134,6 +143,10 @@ def ontology_to_jsonld(
             node_entry["aliases"] = list(nd.aliases)
         if nd.broader:
             node_entry["broader"] = list(nd.broader)
+        if nd.identity_keys:
+            node_entry["identityKeys"] = list(nd.identity_keys)
+        if nd.cross_source_unique:
+            node_entry["crossSourceUnique"] = True
 
         props_out: Dict[str, Any] = {}
         for pname, prop in nd.properties.items():
@@ -150,6 +163,10 @@ def ontology_to_jsonld(
                 pentry["description"] = prop.description
             if prop.aliases:
                 pentry["aliases"] = list(prop.aliases)
+            if prop.enum is not None:
+                pentry["enum"] = list(prop.enum)
+            if prop.value_range is not None:
+                pentry["range"] = list(prop.value_range)
             props_out[pname] = pentry
         if props_out:
             node_entry["properties"] = props_out
@@ -169,6 +186,16 @@ def ontology_to_jsonld(
             rel_entry["sameAs"] = rd.same_as
         if rd.aliases:
             rel_entry["aliases"] = list(rd.aliases)
+        if rd.source_role:
+            rel_entry["sourceRole"] = rd.source_role
+        if rd.target_role:
+            rel_entry["targetRole"] = rd.target_role
+        if rd.source_phrases:
+            rel_entry["sourcePhrases"] = list(rd.source_phrases)
+        if rd.target_phrases:
+            rel_entry["targetPhrases"] = list(rd.target_phrases)
+        if rd.degree_hint:
+            rel_entry["degreeHint"] = dict(rd.degree_hint)
         if rd.properties:
             props: Dict[str, Any] = {}
             for pname, prop in rd.properties.items():
@@ -190,6 +217,10 @@ def ontology_to_jsonld(
     }
     if ontology.description:
         doc["description"] = ontology.description
+    if ontology.graph_model != "lpg":
+        doc["graph_model"] = ontology.graph_model
+    if ontology.namespace:
+        doc["namespace"] = ontology.namespace
     doc["nodes"] = nodes_out
     doc["relationships"] = rels_out
 
@@ -201,7 +232,7 @@ def ontology_to_jsonld(
 
 
 # ---------------------------------------------------------------------------
-# Turtle (TTL / OWL) — published format for FIBO and most public ontologies
+# Turtle (TTL / OWL) — published format for public ontologies
 # ---------------------------------------------------------------------------
 
 import re as _re
@@ -436,9 +467,9 @@ def ontology_to_ttl(
         if rel.description:
             g.add((prop_iri, RDFS.label, Literal(rel.description)))
         if rel.source and rel.source != "Any":
-            g.add((prop_iri, RDFS.domain, URIRef(ns + _safe_local(rel.source))))
+            g.add((prop_iri, RDFS.domain, _cls_iri(rel.source)))
         if rel.target and rel.target != "Any":
-            g.add((prop_iri, RDFS.range, URIRef(ns + _safe_local(rel.target))))
+            g.add((prop_iri, RDFS.range, _cls_iri(rel.target)))
         for alias in rel.aliases or []:
             g.add((prop_iri, SKOS.altLabel, Literal(alias)))
 

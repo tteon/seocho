@@ -10,6 +10,7 @@ read first, and which words matter before you go deeper.
 | Goal | Read | You are done when |
 |---|---|---|
 | Run SEOCHO without services | [Quickstart](../QUICKSTART.md) | the reader withholds a stale answer and returns the new curator after sync |
+| Combine vocabularies | [Ontology modules](ONTOLOGY_MODULES.md) | you can trace each term to its source and review the links you added |
 | Integrate NVIDIA Auto Ontology | [Host examples](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md) | you can distinguish an ambiguous Ossie import from a reviewed metric query |
 | Follow a corrected fact | [Agent memory](https://github.com/tteon/seocho/blob/main/docs/AGENT_MEMORY.md) | you can explain which revision, relationship and source support an answer |
 | Understand the idea | [Why SEOCHO](WHY_SEOCHO.md) | you can explain ontology-aligned graph memory in one paragraph |

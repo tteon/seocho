@@ -311,7 +311,7 @@ def parse_run_spec(payload: Any, *, source_path: str = "") -> RunSpec:
     g_fibo_models: List[str] = []
     if select is not None:
         if not isinstance(select, Mapping):
-            errors.append("at ontology.select: must be a mapping with 'corpus_profile' and 'candidates' or 'fibo'.")
+            errors.append("at ontology.select: must be a mapping with 'corpus_profile' and 'candidates'.")
         else:
             cands = select.get("candidates") or {}
             if cands:
@@ -331,7 +331,7 @@ def parse_run_spec(payload: Any, *, source_path: str = "") -> RunSpec:
                     dm = fibo.get("derive_models") or []
                     g_fibo_models = [str(x) for x in dm] if isinstance(dm, (list, tuple)) else []
             if not guardrail_candidates and not g_fibo_catalog:
-                errors.append("at ontology.select: provide 'candidates' (name->path) or 'fibo' (catalog).")
+                errors.append("at ontology.select: provide 'candidates' (name->path) or an explicit adapter catalog.")
             guardrail_corpus_profile = _string(select.get("corpus_profile"))
             if not guardrail_corpus_profile:
                 errors.append("at ontology.select.corpus_profile: a corpus-profile path is required.")
@@ -405,7 +405,7 @@ def parse_run_spec(payload: Any, *, source_path: str = "") -> RunSpec:
     _has_select = (spec.guardrail_candidates or spec.guardrail_fibo_catalog) and spec.guardrail_corpus_profile
     if not spec.ontology_path and not _has_select:
         errors.append("at ontology: a run spec requires ontology (path/mapping with 'path', "
-                      "or 'select' with corpus_profile + candidates/fibo).")
+                      "or 'select' with corpus_profile + candidates).")
     if not spec.documents_path:
         errors.append("at documents: a run spec requires documents (path or mapping with 'path').")
     if spec.enforcement not in _ALLOWED_ENFORCEMENT_MODES:
@@ -517,7 +517,7 @@ ontology: ./schema.yaml
 documents: ./docs/
 graph: ${NEO4J_URI:-bolt://localhost:7687}
 questions:
-  - Which companies reported revenue growth?
+  - Which products does Acme offer?
   - Who is the CEO of Acme?
 
 # --- Everything below is optional (defaults shown) ---------------------

@@ -5,15 +5,15 @@ from typing import Any
 
 import pytest
 
-from seocho.cli.demo import DATA, OUTPUT, READER, REPORT, REVIEWER, policy, shop
+from seocho.cli.demo import DATA, OUTPUT, READER, REPORT, REVIEWER, policy, warehouse
 from seocho.semantic_layer.interactive_sql import PendingSQL, Turn
 from seocho.semantic_layer.reviewed_turn import confirmation_ref, run_reviewed_turn
 from seocho.semantic_layer.role_sql import Clarify, Edge
 from seocho.semantic_layer.sql_router import Budget, Confirmed, Preview, Report, Router
 from seocho.semantic_layer.verified_sql import Change
 
-TURN = Turn(READER, "request", "first", "shop", "v1", "policy-v1")
-ISSUES = ("customer-role", "reporting-year")
+TURN = Turn(READER, "request", "first", "warehouse", "v1", "policy-v1")
+ISSUES = ("site-role", "reporting-year")
 
 
 def approved(preview: Preview) -> PendingSQL:
@@ -46,7 +46,7 @@ def dispatch(
 
 
 def test_unanswered_and_different_turn_never_reach_router() -> None:
-    with shop() as (db, _, key, router):
+    with warehouse() as (db, _, key, router):
         view = router.preview(READER, db, DATA, OUTPUT, previous=key)
         slot = PendingSQL(TURN, ISSUES)
         slot.hold(TURN, "SELECT 1")
@@ -90,7 +90,7 @@ def test_unanswered_and_different_turn_never_reach_router() -> None:
 
 
 def test_reviewed_edit_cannot_replace_confirmed_preview() -> None:
-    with shop() as (db, _, key, router):
+    with warehouse() as (db, _, key, router):
         view = router.preview(READER, db, DATA, OUTPUT, previous=key)
         edited = router.preview(
             READER,
@@ -124,11 +124,11 @@ def test_reviewed_edit_cannot_replace_confirmed_preview() -> None:
 
 
 def test_recheck_grant_role_output_and_revocation_never_fall_back() -> None:
-    with shop() as (db, memory, key, router):
+    with warehouse() as (db, memory, key, router):
         view = router.preview(READER, db, DATA, OUTPUT, previous=key)
         edges = {
             **DATA.catalog.edges,
-            "buyer": Edge("sales", "seller", "customers", "id"),
+            "origin": Edge("shipments", "destination", "sites", "id"),
         }
         drift = replace(DATA, catalog=replace(DATA.catalog, edges=edges))
         seen: list[str] = []
@@ -153,7 +153,7 @@ def test_recheck_grant_role_output_and_revocation_never_fall_back() -> None:
             dict(expected=OUTPUT[:1]),
             dict(required_filters=("region",)),
             dict(budget=Budget(memory_reads=2)),
-            dict(confirmed=Confirmed(view, replace(REPORT, unit="EUR"))),
+            dict(confirmed=Confirmed(view, replace(REPORT, unit="pallets"))),
         ):
             slot = approved(view)
             with pytest.raises(Clarify):
@@ -164,19 +164,19 @@ def test_recheck_grant_role_output_and_revocation_never_fall_back() -> None:
         with pytest.raises(Clarify, match="unavailable"):
             dispatch(approved(view), router, db, view)
         assert not any(
-            'FROM main."sales"' in sql or "untrusted draft" in sql for sql in seen
+            'FROM main."shipments"' in sql or "untrusted draft" in sql for sql in seen
         )
 
 
 def test_after_preview_run_against_fresh_data_once() -> None:
-    with shop() as (db, _, key, router):
+    with warehouse() as (db, _, key, router):
         view = router.preview(READER, db, DATA, OUTPUT, previous=key)
         slot = approved(view)
         db.executescript(
-            "PRAGMA query_only=OFF; UPDATE sales SET amount=140 WHERE id=1; PRAGMA query_only=ON; BEGIN;"
+            "PRAGMA query_only=OFF; UPDATE shipments SET pieces=140 WHERE id=1; PRAGMA query_only=ON; BEGIN;"
         )
         seen: list[str] = []
         db.set_trace_callback(seen.append)
         assert dispatch(slot, router, db, view).rows == (("east", 240),)
         assert not any("untrusted draft" in sql for sql in seen)
-        assert any('FROM main."sales"' in sql for sql in seen)
+        assert any('FROM main."shipments"' in sql for sql in seen)

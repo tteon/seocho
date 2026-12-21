@@ -1,11 +1,11 @@
-name: reflection-chain-finance
+name: reflection-chain-manufacturing
 pattern: reflection_chain
 description: >
-  Use one finance analyst agent that plans a deterministic query, checks the
+  Use one manufacturing analyst agent that plans a deterministic query, checks the
   answer against ontology-aligned evidence, and retries when support is weak.
 ontology:
   required: true
-  profile: finance-core
+  profile: manufacturing-core
 agent:
   reasoning_mode: true
   repair_budget: 4

@@ -113,7 +113,7 @@ def test_semantic_answer_multi_ontology_picks_finance_and_answers():
 def test_clarification_message_offers_available_periods():
     from seocho.query.arbiter import ArbiterHint, CLARIFY
     from seocho.query.semantic_query import clarification_message
-    hint = ArbiterHint(route=CLARIFY, missing_slots=(),
+    hint = ArbiterHint(route=CLARIFY, ontology_id="finance", missing_slots=(),
                        available_periods=("fiscal:2024:FY", "fiscal:2023:FY"))
     msg = clarification_message(hint)
     assert "fiscal year" in msg.lower()
@@ -124,9 +124,9 @@ def test_clarification_message_period_unspecified_and_entity():
     from seocho.query.arbiter import ArbiterHint, CLARIFY
     from seocho.query.semantic_query import clarification_message
     assert "fiscal year" in clarification_message(
-        ArbiterHint(route=CLARIFY, missing_slots=("period",))).lower()
+        ArbiterHint(route=CLARIFY, ontology_id="finance", missing_slots=("period",))).lower()
     assert "company" in clarification_message(
-        ArbiterHint(route=CLARIFY, missing_slots=("entity",))).lower()
+        ArbiterHint(route=CLARIFY, ontology_id="finance", missing_slots=("entity",))).lower()
 
 
 def test_lane_clarify_route_returns_no_answer_for_caller_to_surface():

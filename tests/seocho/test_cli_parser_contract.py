@@ -27,7 +27,7 @@ EXPECTED_COMMANDS = {
 EXPECTED_ONTOLOGY_SUBCOMMANDS = {
     "check", "export", "diff", "report", "inspect-owl", "review",
     "datahub", "datahub-queue", "select-guardrail", "datahub-apply", "eval-answers", "learn", "import",
-    "templates", "clone", "rdf-governance", "bundle", "activate", "status",
+    "templates", "clone", "modules", "compose", "rdf-governance", "bundle", "activate", "status",
     "lease", "lock", "gc", "context",
 }
 
@@ -228,8 +228,8 @@ def test_demo_runs_without_a_project_or_remote_client(
     monkeypatch.setattr("seocho.tracing.configure_tracing_from_env", unexpected)
     assert cli.main(["demo"]) == 0
     output = capsys.readouterr().out
-    assert "2024  east  200 USD  sql" in output
-    assert "2025  east  30 USD  memory_sql_revised" in output
+    assert "2024  east  200 items  sql" in output
+    assert "2025  east  30 items  memory_sql_revised" in output
     assert "2 receipt checks, 0 model calls" in output
     assert "withdrawn" in output and "withheld" in output
     assert not list(tmp_path.iterdir())

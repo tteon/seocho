@@ -265,10 +265,10 @@ def make_graph_tool(graph_store: Any, *, database: str, row_cap: int = 50,
     @function_tool(
         name_override="run_cypher",
         description_override=(
-            f"Run one read-only Cypher query against the financial graph and return "
+            f"Run one read-only Cypher query against the configured graph and return "
             f"{row_shape}. Use only labels and relationship types from the supplied schema. "
             "Pass values as named Cypher parameters ($name) and supply them in params_json "
-            "as a JSON object, e.g. {\"acct\": 42}. Include a LIMIT."),
+            "as a JSON object, e.g. {\"node_id\": 42}. Include a LIMIT."),
     )
     def run_cypher(cypher: str, params_json: str = "{}") -> str:
         # Parameters arrive as a JSON *string*, not a dict. The SDK builds a strict JSON
@@ -440,12 +440,12 @@ def build_graph_agent(*, ontology: Any, graph_store: Any, database: str,
         "- If the tool's final `#` line reports `truncated=true`, say so in your answer "
         "rather than presenting a partial result as complete.\n")
     instructions = (
-        "You are a financial-crime analyst querying a graph database with Cypher.\n\n"
+        "You are an analyst querying a graph database with Cypher.\n\n"
         "Schema (use only these labels, relationship types and parameters):\n"
         + json.dumps(schema, indent=2, default=str)
         + "\n\nRules:\n"
         "- Every matched node must carry the tenant scope shown in the schema.\n"
-        "- Bind the account the question is about by its declared identity key.\n"
+        "- Bind the entity the question is about by its declared identity key.\n"
         "- Include a LIMIT; the tool caps rows regardless.\n"
         + truncation_rule +
         "- If the schema cannot express the question, say what is missing instead of "
@@ -472,7 +472,7 @@ def as_specialist_tool(agent: "Agent", *, tool_name: str, tool_description: str)
 
     The SDK's own guidance is to prefer this over a handoff when one agent should own the
     final answer or combine several specialists — which is the shape of an investigation, where
-    a case agent draws on graph, document and sanctions specialists and writes one narrative.
+    a case agent draws on graph, document and policy specialists and writes one narrative.
     """
     _require_sdk()
     return agent.as_tool(tool_name=tool_name, tool_description=tool_description)

@@ -404,7 +404,7 @@ class AnswerAccuracyReport:
         }
 
 
-_ANS_SYS = ("You are a financial analyst. Use ONLY the entity/relationship types in the provided "
+_ANS_SYS = ("Answer from the supplied evidence. Use ONLY the entity/relationship types in the provided "
             "ontology to extract the relevant facts, then answer the question. Return ONLY JSON.")
 _JUDGE_SYS = "You grade answers. Return ONLY JSON."
 _JUDGE_USER = ('QUESTION: {q}\nGOLD: {gold}\nMODEL ANSWER: {ans}\n'

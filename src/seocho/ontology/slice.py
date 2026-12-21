@@ -3,7 +3,7 @@ Ontology slice extraction — relevance-pruned subset for a given query intent.
 
 Closes seocho-cvys. ``compile_ontology_context`` emits the full ontology
 vocabulary regardless of intent. For a 5-class teaching ontology this is
-fine; for a real ontology of 1000+ classes (full FIBO is ~3500 classes),
+fine; for a real ontology of 1000+ classes,
 every call ships unnecessary context — increased token cost, worse
 KV-cache hit ratio.
 

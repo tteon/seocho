@@ -47,7 +47,7 @@ def make_extract_entities_tool(ontology: Any, llm: Any, extraction_prompt: Any =
 
         Args:
             text: The document text to extract entities from.
-            category: Document category (general, finance, legal, medical, research).
+            category: Document category (general, legal, medical, research).
 
         Returns:
             JSON string with extracted nodes and relationships.

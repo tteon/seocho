@@ -155,6 +155,11 @@ The script prints the path through the requester and a `counterexample`.
 Before adopting a rule in your own schema, write down what the path proves
 and test one case where a plausible alternative would give a different answer.
 
+To try a sensor reading offline, run `uv run python examples/domain_ontologies.py`.
+The example checks which classes and relationships the reading needs.
+Use `seocho ontology modules manufacturing --topic sensors` to inspect a source
+before including its terms. See the [module guide](https://github.com/tteon/seocho/blob/main/docs/ONTOLOGY_MODULES.md).
+
 ## 5. Connect To A Runtime
 
 Use an existing local runtime with access to your test workspace.

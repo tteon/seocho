@@ -32,7 +32,7 @@ DECOMPOSE_SYSTEM = (
     "queries. Return ONLY a JSON object with these keys:\n"
     '  "intent": one of ["metric_lookup","narrative_lookup","other"]\n'
     '  "metric_surface": the metric phrase copied from the question '
-    '(e.g. "loans", "total revenue"); "" if none\n'
+    '(e.g. "visits", "items produced"); "" if none\n'
     '  "entity_surface": the entity name or identifier copied from the question; "" if none\n'
     '  "period": the period phrase (e.g. "2024", "Q3 2024", "FY2024"); "" if none\n'
     '  "aggregation": one of ["none","sum","avg","max","min","delta"]\n'

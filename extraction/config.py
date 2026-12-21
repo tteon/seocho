@@ -146,7 +146,7 @@ class GraphRegistry:
             uri=uri or NEO4J_URI,
             user=user or NEO4J_USER,
             password=password or NEO4J_PASSWORD,
-            ontology_id=ontology_id or graph_id,
+            ontology_id=ontology_id or "",
             vocabulary_profile=vocabulary_profile,
             description=description,
             workspace_scope=workspace_scope,
@@ -182,7 +182,7 @@ class GraphRegistry:
         return self.register(
             graph_id=resolved_graph_id,
             database=database,
-            ontology_id=ontology_id or database,
+            ontology_id=ontology_id,
             vocabulary_profile=vocabulary_profile,
             description=description or f"Graph target for database '{database}'.",
         )
@@ -298,7 +298,7 @@ def _load_graph_targets() -> List[GraphTarget]:
                 uri=str(raw.get("uri") or NEO4J_URI),
                 user=str(raw.get("user") or NEO4J_USER),
                 password=str(raw.get("password") or NEO4J_PASSWORD),
-                ontology_id=str(raw.get("ontology_id") or graph_id),
+                ontology_id=str(raw.get("ontology_id") or ""),
                 vocabulary_profile=str(raw.get("vocabulary_profile") or "vocabulary.v2"),
                 description=str(raw.get("description") or ""),
                 workspace_scope=str(raw.get("workspace_scope") or "default"),

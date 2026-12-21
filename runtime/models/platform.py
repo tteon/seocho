@@ -64,7 +64,7 @@ class RawIngestRecord(BaseModel):
 
     id: Optional[str] = Field(default=None, description="Unique record identifier; auto-generated as 'raw_{idx}' if omitted.")
     content: str = Field(..., min_length=1, max_length=2000000, description="Raw text content to extract entities from.")
-    category: str = Field(default="general", max_length=100, description="Data category for prompt routing (e.g. 'finance', 'medical').")
+    category: str = Field(default="general", max_length=100, description="Data category for prompt routing (e.g. 'research', 'medical').")
     source_type: Literal["text", "pdf", "csv"] = Field(default="text", description="Content format.")
     content_encoding: Literal["plain", "base64"] = Field(default="plain", description="Encoding of the content field.")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Arbitrary metadata attached to the record.")

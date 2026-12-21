@@ -33,7 +33,7 @@ Usage::
         registry=get_runtime_ontology_registry(),
     )
     statuses = factory.create_agents_for_graphs(
-        ["finance", "legal"],
+        ["inventory", "operations"],
         db_manager,
         workspace_id="acme",
     )  # ontology_contexts auto-filled from registry

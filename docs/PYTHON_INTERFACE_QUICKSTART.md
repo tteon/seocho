@@ -159,9 +159,9 @@ client = Seocho(ontology=ontology)
 
 artifacts = client.approved_artifacts_from_ontology()
 prompt_context = client.prompt_context_from_ontology(
-    instructions=["Prefer finance ontology labels and constraints."]
+    instructions=["Prefer the declared ontology labels and constraints."]
 )
-draft = client.artifact_draft_from_ontology(name="finance_core_v1")
+draft = client.artifact_draft_from_ontology(name="manufacturing_core_v1")
 ```
 
 Use the helpers like this:
@@ -186,7 +186,7 @@ Use this when you want the shortest path from text to graph-backed memory.
 
 ```python
 memory = client.add(
-    "Alex manages the Seoul retail account and prefers ontology-aware retrieval.",
+    "Alex manages the Seoul service desk and prefers ontology-aware retrieval.",
     metadata={"source": "sdk_quickstart"},
 )
 
@@ -234,14 +234,14 @@ If you only want a string answer:
 
 ```python
 print(client.ask("What do you know about Alex?"))
-print(client.ask("Who manages the Seoul retail account?", graph_ids=["kgnormal"]))
+print(client.ask("Who manages the Seoul service desk?", graph_ids=["kgnormal"]))
 ```
 
 If you also want runtime metadata without dropping to the advanced semantic API:
 
 ```python
 response = client.ask_response(
-    "Who manages the Seoul retail account?",
+    "Who manages the Seoul service desk?",
     graph_ids=["kgnormal"],
 )
 
@@ -262,14 +262,14 @@ scope or semantic controls are present.
 
 ```python
 answer = client.ask(
-    "Who manages the Seoul retail account?",
+    "Who manages the Seoul service desk?",
     graph_ids=["kgnormal"],
 )
 
 print(answer)
 
 receipt = client.ask_response(
-    "Who manages the Seoul retail account?",
+    "Who manages the Seoul service desk?",
     graph_ids=["kgnormal"],
 )
 print(receipt.runtime_mode)
@@ -349,7 +349,7 @@ For application code, the builder can be easier to read.
 
 ```python
 result = (
-    client.plan("Who manages the Seoul retail account?")
+    client.plan("Who manages the Seoul service desk?")
     .on_graph("kgnormal")
     .with_repair_budget(2)
     .run()
@@ -424,7 +424,7 @@ seocho.configure(base_url="http://localhost:8001", workspace_id="default")
 print(seocho.ask("What do you know about Alex?"))
 
 receipt = seocho.ask_response(
-    "Who manages the Seoul retail account?",
+    "Who manages the Seoul service desk?",
     graph_ids=["kgnormal"],
     reasoning_mode=True,
     repair_budget=2,
@@ -631,8 +631,8 @@ These metrics are intentionally narrow:
 
 ```bash
 seocho serve
-seocho add "Alex manages the Seoul retail account."
-seocho search "Who manages the Seoul retail account?"
+seocho add "Alex manages the Seoul service desk."
+seocho search "Who manages the Seoul service desk?"
 seocho chat "What do you know about Alex?"
 seocho graphs
 seocho stop
@@ -666,7 +666,7 @@ s = Seocho(
     ontology=onto,
     graph_store=store,
     llm=llm,
-    ontology_profile="finance-core",
+    ontology_profile="manufacturing-core",
 )
 
 with s.session("analysis") as sess:
@@ -761,18 +761,19 @@ let SEOCHO compile it into `AgentConfig` plus `ontology_profile`.
 
 ```python
 import os
-from seocho import Ontology, Seocho
+from seocho import Seocho
+from seocho.domains import compose_domain
 
-onto = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
+onto = compose_domain("manufacturing", include=["sosa", "qudt"]).ontology
 
 client = Seocho.from_agent_design(
-    "examples/agent_designs/planning_multi_agent_finance.yaml",
+    "examples/agent_designs/planning_multi_agent_manufacturing.yaml",
     ontology=onto,
     graph=os.environ["NEO4J_URI"],
     neo4j_user=os.environ["NEO4J_USER"],
     neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
 )
 ```
 
@@ -795,18 +796,19 @@ let SEOCHO materialize the ontology graph model plus local indexing defaults.
 
 ```python
 import os
-from seocho import Ontology, Seocho
+from seocho import Seocho
+from seocho.domains import compose_domain
 
-onto = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
+onto = compose_domain("manufacturing", include=["sosa", "qudt"]).ontology
 
 client = Seocho.from_indexing_design(
-    "examples/indexing_designs/lpg_finance_provenance.yaml",
+    "examples/indexing_designs/lpg_manufacturing_provenance.yaml",
     ontology=onto,
     graph=os.environ["NEO4J_URI"],
     neo4j_user=os.environ["NEO4J_USER"],
     neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
 )
 ```
 
@@ -828,23 +830,22 @@ directory for starter designs covering:
 
 ## 19. Ontology Merge
 
-Combine two ontologies when integrating new domains:
+Use [selected vocabulary modules](https://github.com/tteon/seocho/blob/main/docs/ONTOLOGY_MODULES.md) to extend a
+starter or a schema you already use. This example checks the source
+of the sensor class and exports the resulting graph definition.
 
 ```python
-finance = Ontology.from_jsonld("finance.jsonld")
-legal = Ontology.from_jsonld("legal.jsonld")
+from seocho.domains import compose_domain
 
-# Union: combine properties from both
-combined = finance.merge(legal)
-# → Company has revenue (finance) + jurisdiction (legal)
-
-# Strict: raise on type conflicts
-combined = finance.merge(legal, strategy="strict")
-
-combined.to_jsonld("combined.jsonld")
+draft = compose_domain("manufacturing", include=["sosa", "qudt"])
+assert draft.origins["node/Sensor"] == "sosa"
+assert draft.origins["relationship/HAS_SENSOR"] == "local"
+draft.ontology.to_jsonld("combined.jsonld")
 ```
 
-Strategies: ``union`` (default), ``left_wins``, ``right_wins``, ``strict``.
+For an existing native ontology, use `compose_domain(ontology, extensions={"site": site})`.
+Conflicting definitions stop composition. `Ontology.merge` remains available
+with the `union`, `left_wins`, `right_wins` and `strict` strategies.
 
 ## 20. Where Ontology And Runtime Files Live
 

@@ -10,21 +10,19 @@ from urllib.parse import unquote, urlparse
 
 from .core import Ontology
 
-# Naming conventions: classes UpperCamelCase; LPG relationship types UPPER_SNAKE
-# (SEOCHO convention, not FIBO's lowerCamelCase object-property style).
+# SEOCHO uses UpperCamelCase classes and UPPER_SNAKE relationship types.
 _PASCAL_CASE = re.compile(r"^[A-Z][A-Za-z0-9]*$")
 _UPPER_SNAKE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
 
 def lint_ontology(ontology: Ontology) -> Dict[str, Any]:
-    """FIBO/ISO-704-style hygiene linter (offline, pure model walk — 0 hot-path).
+    """Check the structure and clarity of a vocabulary offline.
 
     Returns ``{ok, errors, warnings, findings}`` where each finding is
     ``{severity, check, target, message}``. ERRORS are structural defects that
     should block promotion (duplicate label across class/rel, dangling/cyclic
     ``broader`` subclass edge); WARNINGS are quality issues (missing definition,
-    naming convention, alias collision). Covers the cheap, high-value subset of
-    the FIBO hygiene tests (docs/ontology/ONTOLOGY_GUIDE.md) that need no reasoner.
+    naming convention, alias collision). No reasoner is required.
     """
     findings: List[Dict[str, str]] = []
 
@@ -38,7 +36,7 @@ def lint_ontology(ontology: Ontology) -> Dict[str, Any]:
     for label, nd in ontology.nodes.items():
         if not str(getattr(nd, "description", "") or "").strip():
             add("warning", "missing_definition", label,
-                f"Class '{label}' has no definition (ISO 704 / FIBO require label + definition).")
+                f"Class '{label}' has no definition.")
         if not _PASCAL_CASE.match(label):
             add("warning", "naming", label, f"Class label '{label}' is not UpperCamelCase.")
     for rtype, rd in ontology.relationships.items():
@@ -47,7 +45,7 @@ def lint_ontology(ontology: Ontology) -> Dict[str, Any]:
         if not _UPPER_SNAKE.match(rtype):
             add("warning", "naming", rtype, f"Relationship type '{rtype}' is not UPPER_SNAKE.")
 
-    # 2. unique labels (FIBO enforces globally unique labels)
+    # 2. unique labels across classes and relationships
     for name in sorted(node_labels & rel_types):
         add("error", "duplicate_label", name,
             f"'{name}' is used as BOTH a class and a relationship type — labels must be unique.")
@@ -90,8 +88,7 @@ def lint_ontology(ontology: Ontology) -> Dict[str, Any]:
     #    mid-composition (the class lives in a sibling module not yet merged in),
     #    so this is a WARNING, not an error — but it must be surfaced: a rel
     #    whose endpoint never resolves yields no Cypher constraint and no
-    #    traversal (e.g. `acc:GOVERNS -> FinancialMetric` when `acc` is composed
-    #    without `ind`). GRL principle 3 ("always validate after change").
+    #    traversal (e.g. `HAS_SENSOR -> Sensor` without the sensor module).
     for rtype, rd in ontology.relationships.items():
         for role in ("source", "target"):
             endpoint = str(getattr(rd, role, "Any") or "Any")
@@ -123,7 +120,7 @@ def competency_question_coverage(
       (out-of-scope question, or missing schema).
 
     Matching is case-insensitive on the label, its aliases, and a spaced form of
-    CamelCase/UPPER_SNAKE (``FinancialMetric`` -> ``financial metric``). Pure
+    CamelCase/UPPER_SNAKE (``MaterialProduct`` -> ``material product``). Pure
     model walk; never on the hot path. Store the CQs themselves as artifact
     metadata (``source_summary["competency_questions"]``); this function reports
     coverage over them.
@@ -172,7 +169,7 @@ def competency_question_coverage(
 def load_competency_questions(path: str | Path) -> List[Dict[str, Any]]:
     """Load the authored competency-question set (YAML; ``competency_questions``
     list). Each entry carries at least ``id``, ``question`` and ``requires``
-    (FIBO element labels). Pure file read — offline, never on the hot path.
+    (ontology element labels). Pure file read — offline, never on the hot path.
     """
     import yaml  # local import: governance is an offline path
 
@@ -455,7 +452,7 @@ def check_ontology(ontology: Ontology) -> OntologyCheckResult:
     if not ontology.version_is_valid():
         warnings.append("Ontology version should use semantic versioning: MAJOR.MINOR.PATCH.")
 
-    # Hygiene linter (FIBO/ISO-704 subset). Surface lint WARNINGS here without
+    # Hygiene linter. Surface lint WARNINGS here without
     # flipping `ok` (back-compat); lint ERRORS are enforced at the promotion gate
     # (approve_semantic_artifact) via lint_ontology() directly.
     lint = lint_ontology(ontology)
@@ -877,7 +874,7 @@ def governance_gate(
     """Run the full offline promotion gate for an ontology.
 
     Composes the structural check (:func:`check_ontology` -> ``validate()``),
-    the FIBO/ISO-704 hygiene lint (:func:`lint_ontology`), and — optionally —
+    the vocabulary hygiene lint (:func:`lint_ontology`), and — optionally —
     OWL 2 DL consistency (:func:`reason_consistency`). Pure / offline; intended
     for the draft->approve transition, never the request hot path.
 

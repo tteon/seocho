@@ -103,6 +103,8 @@ or [offer a reviewed report by ID](examples/auto_ontology/README.md#offer-a-revi
 on your own MCP server. Your application controls access and chooses each
 relationship. You can also [offer a semantic report](examples/auto_ontology/README.md#offer-a-semantic-report)
 to an agent that should see only approved labels and totals.
+[Map a business term to a reviewed role](examples/auto_ontology/README.md#suggest-a-role-from-a-business-term)
+when the same tables support several meanings of “region”.
 
 ## Reuse a reviewed SQL report
 

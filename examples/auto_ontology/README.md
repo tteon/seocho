@@ -364,6 +364,43 @@ Do not echo raw tool arguments, errors or private receipt contents.
 The optional `fill_roles` helper preserves existing allowed suggestions and
 fills unused pair slots in caller-supplied rank order. It never grants access.
 
+### Suggest a role from a business term
+
+Two agents can use the same approved delivery definitions while keeping
+their permissions separate. Build each reader's menu on the host. In this
+example the host has already reviewed the two June plans and checked the
+business terms with the data owner.
+
+```python
+from dataclasses import replace
+from seocho.semantic_layer.semantic_reports import RoleTerms
+
+# pickup and destination are the two private ApprovedReport records.
+choices = (
+    replace(pickup, role_terms=RoleTerms(("pickup",), ("origin area", "region"))),
+    replace(destination, role_terms=RoleTerms(("destination",), ("arrival area", "region"))),
+)
+reader = replace(reports, reports=choices)
+request = dict(metric="completed_deliveries", period="june")
+assert reader.suggest_role(**request, term="region") == {
+    "status": "clarification_required"
+}
+hint = reader.suggest_role(**request, term="origin area")
+assert hint == {
+    "status": "confirmation_required",
+    "arguments": {**request, "dimension": "pickup_region"},
+}
+```
+
+Map each full path to at most 32 exact terms. A match reads the live
+review and checks the full path and required filters in a fresh snapshot.
+The preview may check database constraints and coverage. It never runs the
+aggregate. Terms stay out of the model schema. Present the canonical choice
+to the user. Pass only a separately confirmed record from the current menu
+to `invoke`. A second agent must use its own authenticated scope, snapshot
+and authorized menu. Never forward consent, SQL or rows. Discard old
+suggestions after a correction. Do not use substring matching on prose.
+
 ### Run the fixture
 
 The [executable example](../../tests/seocho/test_semantic_reports.py) includes

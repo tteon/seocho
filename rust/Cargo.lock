@@ -1679,9 +1679,11 @@ dependencies = [
 name = "seocho-oxigraph-read-model"
 version = "0.1.0"
 dependencies = [
+ "hex",
  "oxigraph",
  "serde",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]

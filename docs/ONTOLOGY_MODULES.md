@@ -111,3 +111,9 @@ record module selection. Rebuild from the original inputs to change selections.
 - For migration, set the graph registry's `ontology_id` explicitly and select
   any specialized extraction prompt by name. A database rename cannot select
   another semantic profile. Existing named presets remain available.
+- The legacy collector now reads all categories by default. If you use its
+  source tag, update your mapping to `external_corpus` or `mock_corpus`.
+  Set `collector.target_categories` to request a subset.
+- Staged extraction uses the declared identity tuple for uniqueness. If your
+  existing database has a constraint on just one member, review that
+  constraint separately. Loading a new schema never drops it.

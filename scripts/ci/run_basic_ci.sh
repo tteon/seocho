@@ -49,7 +49,7 @@ uv run pytest \
   extraction/tests/test_rule_constraints.py \
   extraction/tests/test_rule_constraints_shim.py \
   extraction/tests/test_vector_store_shim.py \
-  extraction/tests/test_pipeline_canonical_engine.py \
+  extraction/tests/test_basic.py extraction/tests/test_pipeline_canonical_engine.py \
   extraction/tests/test_api_endpoints.py \
   extraction/tests/test_graph_loader.py \
   extraction/tests/test_graph_connector.py \

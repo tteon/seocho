@@ -5,12 +5,14 @@ edition = "2021"
 license = "MIT"
 
 [dependencies]
+hex = "0.4"
 # The daemon reloads a versioned ontology bundle at boot; it does not own
 # canonical state, so the in-memory store avoids an unnecessary RocksDB/clang
 # runtime dependency in this first sidecar slice.
 oxigraph = { version = "0.5.9", default-features = false }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+sha2 = "0.11"
 
 [lints]
 workspace = true

@@ -830,7 +830,7 @@ directory for starter designs covering:
 
 ## 19. Ontology Merge
 
-Use [selected vocabulary modules](ONTOLOGY_MODULES.md) to extend a
+Use [selected vocabulary modules](https://github.com/tteon/seocho/blob/main/docs/ONTOLOGY_MODULES.md) to extend a
 starter or a schema you already use. This example checks the source
 of the sensor class and exports the resulting graph definition.
 

@@ -158,7 +158,7 @@ and test one case where a plausible alternative would give a different answer.
 To try a sensor reading offline, run `uv run python examples/domain_ontologies.py`.
 The example checks which classes and relationships the reading needs.
 Use `seocho ontology modules manufacturing --topic sensors` to inspect a source
-before including its terms. See the [module guide](docs/ONTOLOGY_MODULES.md).
+before including its terms. See the [module guide](https://github.com/tteon/seocho/blob/main/docs/ONTOLOGY_MODULES.md).
 
 ## 5. Connect To A Runtime
 

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from seocho import NodeDef, Ontology, P, RelDef
+from seocho import NodeDef, Ontology, P, RelDef, Seocho
 from seocho.cli import main
 from seocho.domains import compose_domain, list_modules
 from seocho.query.arbiter import CLARIFY, ArbiterHint, make_graph_probe
@@ -293,7 +293,7 @@ def test_cli_accepts_native_jsonld_and_rejects_empty_inputs(
         compose_domain(base)
 
 
-def test_roundtrip_all_recommended_module_subsets() -> None:
+def test_roundtrip_all_recommended_module_subsets(tmp_path: Path) -> None:
     from itertools import combinations
 
     count = 0
@@ -304,6 +304,25 @@ def test_roundtrip_all_recommended_module_subsets() -> None:
                 draft = compose_domain(domain, include=included)
                 onto = draft.ontology
                 assert not onto.validate()
+                path = tmp_path / f"model-{count}.yaml"
+                onto.to_yaml(path)
+                assert Ontology.load(path).to_dict() == onto.to_dict()
+                client = Seocho(ontology=onto)
+                try:
+                    for candidate in (
+                        client.prompt_context_from_ontology().ontology_candidate,
+                        client.approved_artifacts_from_ontology().ontology_candidate,
+                    ):
+                        assert {c.name for c in candidate.classes} == set(onto.nodes)
+                        assert {
+                            (r.type, r.source, r.target)
+                            for r in candidate.relationships
+                        } == {
+                            (key, rel.source, rel.target)
+                            for key, rel in onto.relationships.items()
+                        }
+                finally:
+                    client.close()
                 assert (
                     Ontology.from_jsonld_dict(onto.to_jsonld()).to_dict()
                     == onto.to_dict()

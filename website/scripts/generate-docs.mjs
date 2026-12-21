@@ -286,7 +286,7 @@ const routeReplacements = new Map([
   ['(RUNTIME_DEPLOYMENT.md)', '(/docs/runtime_deployment/)'],
   ['(docs/APPLY_YOUR_DATA.md)', '(/docs/apply_your_data/)'],
   ['(docs/CONNECTORS.md)', '(/docs/connectors/)'],
-  ['(docs/ONTOLOGY_MODULES.md)', '(/docs/ontology_modules/)'],
+  [`(${SOURCE_BLOB_BASE}docs/ONTOLOGY_MODULES.md)`, '(/docs/ontology_modules/)'],
   ['(ONTOLOGY_MODULES.md)', '(/docs/ontology_modules/)'],
   ['(docs/PYTHON_INTERFACE_QUICKSTART.md)', '(/docs/python_sdk/)'],
   ['(docs/FILES_AND_ARTIFACTS.md)', '(/docs/files_and_artifacts/)'],

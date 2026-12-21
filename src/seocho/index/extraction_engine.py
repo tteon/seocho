@@ -440,9 +440,7 @@ class CanonicalExtractionEngine:
         base = (
             "Label selection rules:\n"
             "  1. Use the most-specific class that matches the entity. "
-            "If both an abstract base (e.g. FinancialMetric) and a concrete "
-            "subclass (Revenue, OperatingIncome, NetIncome, EPS, GrossProfit, "
-            "OperatingMargin) are listed, pick the subclass.\n"
+            "When a listed subclass fits the evidence, prefer it over its parent.\n"
             + fallback_rule
         )
         if node_count >= 10:

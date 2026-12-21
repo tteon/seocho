@@ -254,7 +254,7 @@ class SemanticConstraintSliceBuilder:
     def build_for_database(self, database: str, *, workspace_id: str) -> Dict[str, Any]:
         graph_target = self._find_graph_target(database)
         graph_id = graph_target.graph_id if graph_target is not None else database
-        ontology_id = graph_target.ontology_id if graph_target is not None else database
+        ontology_id = graph_target.ontology_id if graph_target is not None else ""
         vocabulary_profile = (
             graph_target.vocabulary_profile
             if graph_target is not None
@@ -361,7 +361,7 @@ class SemanticConstraintSliceBuilder:
             database = str(value.get("database", "")).strip()
             if not database:
                 return None
-            ontology_id = str(value.get("ontology_id", "")).strip() or database
+            ontology_id = str(value.get("ontology_id") or "").strip()
             vocabulary_profile = str(value.get("vocabulary_profile", "")).strip() or "vocabulary.v2"
             return _CanonicalGraphTarget(
                 graph_id=graph_id or database,

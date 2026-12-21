@@ -47,3 +47,19 @@ def test_finance_target_is_explicit(monkeypatch):
     graphs = config.GraphRegistry(dbs, config._load_graph_targets())
     assert set(graphs.list_graph_ids()) == {"kgfibo", "kgnormal"}
     assert dbs.is_valid("kgfibo")
+
+
+def test_provision_local_graphs_only(monkeypatch, tmp_path) -> None:
+    from ..config import GraphTarget, _load_graph_targets
+    from ..manage_databases import provisioning_schemas
+
+    monkeypatch.delenv("SEOCHO_GRAPH_REGISTRY_FILE", raising=False)
+    assert set(provisioning_schemas(_load_graph_targets())) == {"kgnormal", "agenttraces"}
+    registry = tmp_path / "targets.yaml"
+    registry.write_text("graphs: [{graph_id: finance, database: equipment}]")
+    monkeypatch.setenv("SEOCHO_GRAPH_REGISTRY_FILE", str(registry))
+    targets = _load_graph_targets()
+    assert not targets[0].ontology_id
+    assert set(provisioning_schemas([*targets, GraphTarget("remote", "other", uri="bolt://other")])) == {
+        "equipment", "agenttraces",
+    }

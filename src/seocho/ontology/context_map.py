@@ -131,7 +131,7 @@ class ContextMap:
                 prefix, _, foreign_concept = target.partition(":")
                 other = self._contexts.get(prefix)
                 if other is None:
-                    continue  # external vocabulary (schema:, fibo:, ...) — not our boundary
+                    continue  # external vocabulary (schema:, sosa:, ...) — not our boundary
                 if _norm(foreign_concept) not in other.concepts:
                     violations.append(BoundaryViolation(
                         "dangling_translation",

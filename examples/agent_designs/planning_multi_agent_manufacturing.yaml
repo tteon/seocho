@@ -1,12 +1,12 @@
-name: planning-multi-agent-finance
+name: planning-multi-agent-manufacturing
 pattern: planning_multi_agent
 description: >
-  Split complex finance analysis into planning, retrieval, and synthesis while
-  keeping every agent branch bound to the same finance ontology profile.
+  Split complex manufacturing analysis into planning, retrieval, and synthesis while
+  keeping every agent branch bound to the same manufacturing ontology profile.
 ontology:
   required: true
-  profile: finance-core
-  package_id: seocho.finance
+  profile: manufacturing-core
+  package_id: manufacturing
 reasoning_cycle:
   enabled: true
   anomaly_sources:
@@ -33,8 +33,6 @@ indexing:
   validation_on_fail: retry
 tools:
   - graph_query
-  - finance_table_lookup
-  - filing_search
 memory:
   session_window: rolling
   keep_last_turns: 8

@@ -1,6 +1,8 @@
 import os
 import json
 import logging
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from dataclasses import dataclass, field
 from typing import Optional, List, Dict, Any
 
@@ -182,12 +184,17 @@ class ExtractionPipeline:
         self._save_results(item["id"], extracted_data)
 
         # 8. Auto-Sync Schema
-        schema_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            "conf/schemas/baseline.yaml",
-        )
-        self._schema_manager.update_schema_from_records(extracted_data, schema_path)
-        self._schema_manager.apply_schema(self.target_database, schema_path)
+        # Discovery is per item. The graph retains applied constraints, and the
+        # next job (possibly for another domain) starts from a clean schema.
+        with TemporaryDirectory(dir=self.output_dir) as scratch:
+            schema_path = Path(scratch) / "schema.yaml"
+            if self._ontology is not None:
+                self._ontology.to_yaml(schema_path)
+            else:
+                baseline = Path(__file__).parent / "conf/schemas/baseline.yaml"
+                schema_path.write_bytes(baseline.read_bytes())
+            self._schema_manager.update_schema_from_records(extracted_data, str(schema_path))
+            self._schema_manager.apply_schema(self.target_database, str(schema_path))
 
         # 9. Load Graph
         self.graph_loader.load_graph(

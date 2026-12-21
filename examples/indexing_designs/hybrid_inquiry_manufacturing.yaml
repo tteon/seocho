@@ -1,34 +1,39 @@
-name: rdf-deductive-finance
-graph_model: rdf
+name: hybrid-inquiry-manufacturing
+graph_model: hybrid
 storage_target: neo4j
-description: RDF-first finance indexing with deductive expansion and explicit overlay materialization.
+description: Hybrid manufacturing indexing that keeps RDF semantics while answering through graph-friendly structures.
 ontology:
   required: true
-  profile: finance-governed
+  profile: manufacturing-core
 ingestion:
   extraction_strategy: domain
   linking_strategy: llm
   validation_on_fail: reject
-  inference_mode: deductive
+  inference_mode: abductive
 materialization:
   rdf_mode: neo4j_labels
   metric_model: node
-  provenance_mode: source
+  provenance_mode: full
 reasoning_cycle:
   enabled: true
   anomaly_sources:
     - shacl_violation
     - unsupported_answer
+    - conflicting_fact
   abduction:
     mode: candidate_only
   deduction:
     require_testable_predictions: true
   induction:
     require_support_assessment: true
+    verification_sources:
+      - graph
+      - source_text
+      - tables
   promotion:
     analyst_approval_required: true
 constraints:
   require_workspace_id: true
 metadata:
-  domain: finance
-  audience: governed-runtime
+  domain: manufacturing
+  audience: inquiry

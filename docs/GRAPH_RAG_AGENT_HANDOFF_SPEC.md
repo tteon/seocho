@@ -3,8 +3,11 @@
 Date: 2026-04-09
 Status: Active design brief
 
-This note turns the finance tutorial failure analysis into a SEOCHO-specific
-handoff contract for graph-grounded answering work.
+Use the declared ontology to choose a semantic profile. A database name
+only locates storage. Profile priorities may reorder requested relationships
+within the permitted set. A storage alias cannot opt a user into
+a specialist prompt. The [module guide](ONTOLOGY_MODULES.md) describes
+how to prepare a reviewed schema before extraction and retrieval.
 
 Use it when redesigning or extending:
 
@@ -515,9 +518,9 @@ reviewer. No function automatically installs a rule or changes a stored fact.
 
 ## Reuse a reviewed SQL report
 
-Run `uv run python examples/verified_report.py`. A sales analyst defines
-revenue by buyer region for small accounts. A reviewer confirms the
-relationship path, sale grain, USD unit, filters and ordered output.
+Run `uv run python examples/verified_report.py`. An analyst counts shipped
+items by the region of each small origin site. A reviewer confirms the
+relationship path, shipment identity, unit, filters and ordered output.
 An assistant changes just the year. The example prints 200 for 2024
 and 30 for 2025 using a local SQLite snapshot.
 
@@ -1051,8 +1054,7 @@ on each node and relationship, including intermediate hops. Rows marked with
 `_superseded_by` are excluded. For old imports, verify ownership and reindex
 untagged edges before switching. A missing tag can now yield fewer results.
 
-The planner offers financial metrics only for a declared financial schema.
-An ordinary observation with a numeric value does not enable the finance route.
+The planner requires a matching declared schema for specialist metrics.
 Preserve unit, currency and period alongside the value in result adapters.
 Deterministic comparisons report conflicting evidence and leave unitless
 numbers unmarked. They do not convert exchange rates or reconcile calendars.

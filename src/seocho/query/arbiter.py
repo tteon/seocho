@@ -44,7 +44,7 @@ class GraphProbe:
 @dataclass(frozen=True, slots=True)
 class ArbiterHint:
     route: str
-    ontology_id: str = "finance"
+    ontology_id: str = ""
     concept_id: str = ""
     entity_key: str = ""
     period_keys: Tuple[str, ...] = ()
@@ -68,7 +68,7 @@ class ArbiterHint:
 
 
 def make_graph_probe(graph_store: Any, database: str = "neo4j",
-                     workspace_id: str = "", *, ontology_id: str = "finance") -> Callable[[ObservationSlots], GraphProbe]:
+                     workspace_id: str = "", *, ontology_id: str = "") -> Callable[[ObservationSlots], GraphProbe]:
     """Build a probe_fn that reads DISTINCT period_keys for (cik, concept).
 
     One bounded, read-only query — no traversal beyond the entity's
@@ -76,7 +76,7 @@ def make_graph_probe(graph_store: Any, database: str = "neo4j",
     (the arbiter then treats it as "graph lacks data").
     """
     def probe(slots: ObservationSlots) -> GraphProbe:
-        if not (slots.entity_cik and slots.concept_id):
+        if not (ontology_id.strip() and slots.entity_cik and slots.concept_id):
             return GraphProbe(entity_has_concept=False)
         try:
             if ontology_id == "finance":
@@ -106,7 +106,7 @@ def arbitrate(
     slots: ObservationSlots,
     *,
     probe_fn: Optional[Callable[[ObservationSlots], GraphProbe]] = None,
-    ontology_id: str = "finance",
+    ontology_id: str = "",
 ) -> ArbiterHint:
     """Measure slot-resolvability + graph contents → a routing hint (no decision).
 

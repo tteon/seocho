@@ -1,5 +1,10 @@
 # Decision Log
 
+## 2026-12-21
+
+- [Proposed] [ADR-0250](ADR-0250-ontology-modules.md)
+  - compose selected vocabularies and keep profile selection independent of storage
+
 ## 2026-12-20
 
 - [Proposed] [ADR-0249](ADR-0249-reviewed-import.md)

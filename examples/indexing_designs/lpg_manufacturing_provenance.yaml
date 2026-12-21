@@ -1,10 +1,10 @@
-name: lpg-finance-provenance
+name: lpg-manufacturing-provenance
 graph_model: lpg
 storage_target: dozerdb
-description: Preserve finance facts in a property-graph-friendly shape with strong provenance.
+description: Preserve manufacturing facts in a property-graph-friendly shape with strong provenance.
 ontology:
   required: true
-  profile: finance-fast
+  profile: manufacturing-fast
 ingestion:
   extraction_strategy: domain
   linking_strategy: llm
@@ -27,5 +27,5 @@ reasoning_cycle:
 constraints:
   require_workspace_id: true
 metadata:
-  domain: finance
+  domain: manufacturing
   audience: sdk

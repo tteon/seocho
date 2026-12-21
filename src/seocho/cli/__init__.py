@@ -102,8 +102,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
     debug = bool(getattr(args, "debug", False))
 
-    # Never initialize external exporters for the offline demo.
-    if args.command != "demo":
+    # Local demos and schema drafts must not initialize external exporters.
+    offline = args.command == "demo" or (
+        args.command == "ontology" and args.ontology_command in {"modules", "compose"}
+    )
+    if not offline:
         _configure_tracing(debug)
 
     group = COMMAND_GROUPS.get(args.command)
@@ -552,7 +555,7 @@ def _cmd_init(args: argparse.Namespace) -> int:
     print("SEOCHO Ontology Setup")
     print("=" * 40)
 
-    name = input("Domain name (e.g. news, finance, hr): ").strip() or "my_domain"
+    name = input("Domain name (e.g. library, manufacturing, enterprise): ").strip() or "my_domain"
     print()
 
     # Collect node types

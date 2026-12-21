@@ -12,7 +12,7 @@ SEOCHO sits between an agent and a graph database.
 
 The user provides:
 
-- data: text, filings, notes, records, or documents
+- data: text, manuals, notes, records, or documents
 - ontology: the schema contract for entities, relationships, and graph shape
 - optional YAML designs: indexing and agent behavior presets
 
@@ -82,9 +82,9 @@ from seocho.index.ingestion_facade import IngestRequest
 
 request = IngestRequest(
     content="ACME acquired Beta in 2024.",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
     database="neo4j",
-    category="filing",
+    category="manual",
     metadata={"source": "tutorial"},
 )
 ```
@@ -96,9 +96,9 @@ from seocho.query.query_proxy import QueryRequest
 
 request = QueryRequest(
     cypher="MATCH (c:Company)-[:ACQUIRED]->(t:Company) RETURN c, t",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
     database="neo4j",
-    ontology_profile="finance-core",
+    ontology_profile="manufacturing-core",
 )
 ```
 
@@ -109,7 +109,7 @@ from seocho.events import DomainEvent
 
 event = DomainEvent(
     kind="query.succeeded",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
     payload={"database": "neo4j", "result_count": 1},
 )
 ```
@@ -171,7 +171,7 @@ client = Seocho.local(
 )
 
 client.add(
-    "Acme builds RadarBox, a product for monitoring supply chain risk.",
+    "Acme builds RadarBox, a product for monitoring equipment status.",
     database="neo4j",
 )
 
@@ -209,15 +209,13 @@ client = Seocho.local(
     neo4j_user=os.environ["NEO4J_USER"],
     neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
 )
 ```
 
-Use the sample finance JSON-LD files as a starting point:
-
-- `examples/datasets/fibo_base.jsonld`
-- `examples/datasets/fibo_plus.jsonld`
-- `examples/datasets/fibo_minus.jsonld`
+To build a schema for the following examples, run
+`seocho ontology compose manufacturing --include sosa --include qudt --output plant.yaml`.
+See [ontology modules](ONTOLOGY_MODULES.md) for an offline example.
 
 ## 7. Add YAML Indexing Design
 
@@ -226,22 +224,23 @@ should behave.
 
 ```python
 import os
-from seocho import Ontology, Seocho
+from seocho import Seocho
+from seocho.domains import compose_domain
 
-ontology = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
+ontology = compose_domain("manufacturing", include=["sosa", "qudt"]).ontology
 
 client = Seocho.from_indexing_design(
-    "examples/indexing_designs/lpg_finance_provenance.yaml",
+    "examples/indexing_designs/lpg_manufacturing_provenance.yaml",
     ontology=ontology,
     graph=os.environ["NEO4J_URI"],
     neo4j_user=os.environ["NEO4J_USER"],
     neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
 )
 
 client.add(
-    "Cboe Data and Access Solutions revenue increased from 427.7 million to 539.2 million.",
+    "Sensor S7 measured 21.5 degrees Celsius in observation O17 on pump P7.",
     database="neo4j",
     metadata={"source": "tutorial"},
 )
@@ -268,22 +267,23 @@ binding explicit.
 
 ```python
 import os
-from seocho import Ontology, Seocho
+from seocho import Seocho
+from seocho.domains import compose_domain
 
-ontology = Ontology.from_jsonld("examples/datasets/fibo_plus.jsonld")
+ontology = compose_domain("manufacturing", include=["sosa", "qudt"]).ontology
 
 client = Seocho.from_agent_design(
-    "examples/agent_designs/planning_multi_agent_finance.yaml",
+    "examples/agent_designs/planning_multi_agent_manufacturing.yaml",
     ontology=ontology,
     graph=os.environ["NEO4J_URI"],
     neo4j_user=os.environ["NEO4J_USER"],
     neo4j_password=os.environ["NEO4J_PASSWORD"],
     llm="openai/gpt-4o-mini",
-    workspace_id="finance-dev",
+    workspace_id="manufacturing-dev",
 )
 
 answer = client.ask(
-    "What changed in the company's revenue trend?",
+    "What unit was used in observation O17?",
     database="neo4j",
     reasoning_mode=True,
     repair_budget=2,
@@ -294,7 +294,7 @@ Supported beginner-facing agent patterns:
 
 | Pattern | Use when |
 |---|---|
-| `planning_multi_agent` | split a complex finance task into retrieval and synthesis |
+| `planning_multi_agent` | split a complex manufacturing task into retrieval and synthesis |
 | `reflection_chain` | verify answer support before final response |
 | `memory_tool_use` | combine graph memory with external tools |
 

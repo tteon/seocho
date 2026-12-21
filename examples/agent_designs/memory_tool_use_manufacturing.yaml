@@ -1,11 +1,11 @@
-name: memory-tool-use-finance
+name: memory-tool-use-manufacturing
 pattern: memory_tool_use
 description: >
-  Maintain finance conversation context across turns while using graph and
-  filing lookup tools under one stable ontology profile.
+  Maintain manufacturing conversation context across turns while using graph and
+  memory tools under one stable ontology profile.
 ontology:
   required: true
-  profile: finance-session
+  profile: manufacturing-session
 agent:
   execution_mode: agent
   reasoning_mode: true
@@ -19,7 +19,6 @@ indexing:
 tools:
   - graph_query
   - memory_search
-  - filing_search
 memory:
   persist_session_context: true
   keep_last_turns: 12

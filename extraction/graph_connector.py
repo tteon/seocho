@@ -72,7 +72,7 @@ class MultiGraphConnector:
             uri=uri or self._default_uri,
             user=user or self._default_user,
             password=password or self._default_password,
-            ontology_id=graph_id or database,
+            ontology_id="",
             vocabulary_profile="vocabulary.v2",
             description=f"Direct database target for '{database}'.",
         )

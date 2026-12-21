@@ -158,9 +158,10 @@ def test_every_template_clones_into_a_valid_ontology():
     from seocho.ontology_templates import list_templates, load_template
 
     names = [t["name"] for t in list_templates()]
-    assert {"quickstart", "finance-aml", "finance-compliance"} <= set(names)
-    for name in names:
-        Ontology.from_dict(load_template(name))
+    assert {"quickstart", "library", "enterprise", "healthcare", "manufacturing"} <= set(names)
+    assert "finance-aml" not in names and "finance-compliance" not in names
+    for name in [*names, "finance-aml", "finance-compliance"]:
+        assert Ontology.from_dict(load_template(name)).nodes
 
 
 def test_import_never_persists(tmp_path, monkeypatch):

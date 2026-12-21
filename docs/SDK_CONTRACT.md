@@ -11,6 +11,20 @@ This file pairs with `tests/seocho/test_user_facing_edge_cases.py`. Every
 the fix lands. When a fix lands, the matching test must be updated to assert
 the desired behavior.
 
+## Semantic aggregate tools
+
+`seocho.semantic_layer.relationships.Registry.bind` creates a scoped
+dataset from approved host definitions, a current Auto Ontology export
+and a stable read-only PostgreSQL connection. The host creates the
+approval through `Handoff`. In `seocho.semantic_layer.semantic_reports`,
+`SemanticReports.schema()` returns an authorized function description
+or `None`. Pass model arguments only to `invoke`. A well-formed request
+without independent host confirmation returns `confirmation_required`
+without opening a data snapshot. Only the host can use `query` directly.
+Keep the instance, plan, output allowlist and receipt private.
+See the [delivery fixture](../examples/auto_ontology/README.md#offer-a-semantic-report)
+and [decision](decisions/ADR-0252-semantic-reports.md).
+
 ## Memory operations by client
 
 Local and HTTP clients both expose `add()` and `ask_response()`. Use

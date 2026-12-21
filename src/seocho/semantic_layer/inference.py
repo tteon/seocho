@@ -27,7 +27,7 @@ from .ossie_import import _foreign_keys
 from .role_sql import Catalog, Clarify, Edge, Field, ident
 from .verified_sql import Dataset, Plan, Value, _execute, compile_plan
 
-Kind = Literal["INTEGER", "TEXT", "UUID"]
+Kind = Literal["INTEGER", "TEXT", "CHAR", "UUID"]
 # Project the anchor and every hop within the verified compiler’s eight columns.
 _MAX_HOPS = 7
 
@@ -88,7 +88,7 @@ class Program:
 
         def entity(name: str) -> Entity:
             value = self.entities.get(name)
-            if not value or value.kind not in ("TEXT", "INTEGER", "UUID"):
+            if not value or value.kind not in ("TEXT", "INTEGER", "CHAR", "UUID"):
                 raise Clarify("unknown identity")
             ident(name)
             ident(value.key)

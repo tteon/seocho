@@ -644,8 +644,10 @@ to plain discovery on failure.
 - Use `role_sql.CompositeEdge("orders", "customers",
   (("tenant", "org"), ("buyer", "id")))` for a grouped PostgreSQL
   target key. All pairs share one alias. The verified compiler checks
-  the complete primary key and types. Facts still require a single
-  primary key. SQLite rejects composite roles. No SQL from the source
+  the complete primary key and types. For a composite PostgreSQL fact,
+  give `Dataset.key` and `Sum.key` the same tuple of all key columns.
+  Use simple ASCII identifiers with their original case, up to 63 bytes.
+  SQLite requires single keys. No SQL from the source
   document is executed.
 
 #### Run the approved report with current import checks
@@ -906,8 +908,8 @@ and oversize results stop execution. An empty grouped result stays empty.
 The row limit defaults to 100 and can be raised to 1,000. Validation can
 scan the fact table. SQLite text primary keys also incur a duplicate check
 under the join column's collation, which can differ from the index's.
-PostgreSQL rejects composite keys even if a component has a user-defined
-type. To check this on a disposable database, try a dimension with
+The verified compiler rejects partial composite keys and unsupported
+component types. To check this on a disposable database, try a dimension with
 `PRIMARY KEY (id, region)` where `region` is an enum. Joining one order
 worth 100 by `id` to two matching versions would count 200. The compiler
 must reject this target before execution. A row cap does not bound intermediate work or bytes.

@@ -1,0 +1,53 @@
+data_layer:
+  databases:
+    - id: logistics
+      schemas:
+        - id: schema
+          name: public
+          database_name: semantic_fixture
+          tables:
+            - id: ledger
+              name: WaybillLedger
+              pk: [Tenant, ParcelNo]
+              columns:
+                - {id: tenant, name: Tenant}
+                - {id: parcel, name: ParcelNo}
+                - {id: pickup, name: Pickup}
+                - {id: destination, name: Destination}
+                - {id: batch, name: Batch}
+                - {id: qty, name: Qty}
+            - id: directory
+              name: HubDirectory
+              pk: [Tenant, Code]
+              columns:
+                - {id: owner, name: Tenant}
+                - {id: code, name: Code}
+                - {id: zone, name: Zone}
+  foreign_keys:
+    - {source_column_id: tenant, target_column_id: owner}
+    - {source_column_id: pickup, target_column_id: code}
+  joins:
+    - source_table_id: ledger
+      target_table_id: directory
+      join_columns: [{source: Tenant, target: Tenant}, {source: Pickup, target: Code}]
+    - source_table_id: ledger
+      target_table_id: directory
+      join_columns: [{source: Tenant, target: Tenant}, {source: Destination, target: Code}]
+semantic_layer:
+  terms:
+    - id: delivery
+      name: Delivery
+      represents: [ledger]
+      columns_attributes:
+        - {id: period, name: Period, column_id: batch}
+        - {id: count, name: Parcels, column_id: qty}
+    - id: hub
+      name: Hub
+      represents: [directory]
+      columns_attributes:
+        - {id: operator, name: Operator, column_id: owner}
+        - {id: identifier, name: Identifier, column_id: code}
+        - {id: region, name: Region, column_id: zone}
+  semantic_fks:
+    - {column_id: tenant, column_attribute_id: operator, join_verified: true}
+    - {column_id: destination, column_attribute_id: identifier, join_verified: true}

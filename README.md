@@ -83,6 +83,9 @@ For an agent, [validate a batch and look up a term](docs/ONTOLOGY_MODULES.md#che
 with Python `OntologyTools` or `seocho ontology agent`. Both return the same
 JSON fields, including a recovery hint when a check fails.
 
+With NVIDIA Auto Ontology, [inspect a term and its joins](examples/auto_ontology/README.md#inspect-a-single-auto-ontology-catalog)
+from one native export. Try the included catalog offline.
+
 ## Choose your next step
 
 | I want to… | Start here | What I need |

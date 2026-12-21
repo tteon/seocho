@@ -22,6 +22,18 @@ or `None`. Pass model arguments only to `invoke`. A well-formed request
 without independent host confirmation returns `confirmation_required`
 without opening a data snapshot. Only the host can use `query` directly.
 
+The host may attach `RoleTerms(path, aliases)` to each `ApprovedReport`.
+`suggest_role(metric=..., period=..., term=...)` matches one complete term
+with Unicode case folding within the exact metric and period. Supply a
+structured term of at most 256 characters. Missing and conflicting
+matches return `clarification_required` before any memory read. A unique
+match requires a fresh preview with the exact ordered dimension path.
+Success returns `confirmation_required` and public `arguments`. The host
+must still verify the user's current choice independently. An invalid
+input, stale path or denied preview yields `report_unavailable`.
+Keep the vocabulary private and bind it to the current host menu.
+The stored approval attests to the plan. The host owns alias quality.
+
 For functional inference, pass an unpadded entity identifier. SQL proofs and
 offline path audits drop trailing ASCII spaces from stored PostgreSQL `CHAR`
 identities at each hop. `TEXT` identities retain their exact values. Blank

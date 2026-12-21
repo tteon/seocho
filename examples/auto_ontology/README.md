@@ -7,6 +7,7 @@ does not change Auto Ontology's server, import pipeline or model settings.
 | Question | Run | Result |
 |---|---|---|
 | What can I try without AO? | `uv run --locked --python 3.12 seocho demo` from SEOCHO main | A reviewed definition is reused, then withdrawn |
+| What does a term map to? | [Native catalog](#inspect-a-single-auto-ontology-catalog) | Fields and adjacent relationships from one database |
 | Which joins survived conversion? | [Import audit](#audit-an-ossie-conversion) | Candidate paths and warnings, no SQL execution |
 | Can an agent ask for a current aggregate? | [Metric adapter](#connect-one-metric) | An approved query runs against the host's PostgreSQL view |
 | Can two agents use the same report after an import? | [Optional MCP tool](#offer-a-reviewed-report-by-id) | The reader rechecks the roles and runs the approved plan |
@@ -14,6 +15,102 @@ does not change Auto Ontology's server, import pipeline or model settings.
 Use the same SEOCHO **main** checkout throughout. The published PyPI
 0.6.0 wheel lacks `seocho.memory.agent` and `seocho.semantic_layer.ossie_import`.
 These examples are experimental. None requires NIM, an LLM or a graph server.
+
+## Inspect a single Auto Ontology catalog
+
+An agent needs to know which column a term represents and whether a
+suggested relationship can participate in a join. Start with the synthetic
+[catalog](catalog.yaml) in this checkout. These commands stay offline.
+
+```bash
+uv run seocho ontology agent catalog --workspace plant --file examples/auto_ontology/catalog.yaml --database workshop
+uv run seocho ontology agent catalog --workspace plant --file examples/auto_ontology/catalog.yaml --database workshop --term Sensor
+```
+
+```python
+from seocho.ontology import OntologyTools
+
+tools = OntologyTools("plant")
+source = dict(database_id="workshop", path="examples/auto_ontology/catalog.yaml")
+page = tools.catalog(**source)
+assert page.ok, page.error
+result = tools.catalog(**source, term="Sensor", expected_digest=page.data["catalog_sha256"])
+assert result.ok, result.error
+print(result.data["term"]["fields"])
+for edge in result.data["relationships"]:
+    print(edge["kind"], edge.get("use_in_join_paths"))
+```
+
+`Sensor.Identifier` maps to `workshop.public.sensors.id`. A grouped join,
+a physical foreign key and a semantic foreign key all describe the same
+pair of columns. The semantic edge has `join_verified=true` and
+`use_in_join_paths=false`. Keep it disabled. All three records are
+`discovery_only`. An agent must still resolve the role, check the keys
+and obtain approval before using a report. No SQL or graph write occurs.
+
+The output uses [the ontology JSON contract](../../docs/ONTOLOGY_MODULES.md#check-a-batch-from-an-agent).
+The first call returns up to 20 term names. Asking for an exact name
+returns its fields and up to 20 relationships touching its table. On
+each later page pass `next_offset` as `--offset` and `catalog_sha256` as
+`--digest`. Pin the digest for term selection too. If you receive
+`catalog_changed`, discard **all** previous pages and restart with a
+bounded retry count. For many queries prefer one authorized local export.
+Each online call reads a full export.
+
+The projection digest covers the database ID, mapped names, primary keys,
+attributes, grouped join columns, foreign keys and semantic evidence flags.
+An edit to join columns changes the digest. Descriptions, generated document
+IDs below the database, samples and embedded SQL are excluded. This is
+neither a source data revision nor an approved plan. Recheck result
+freshness and permissions separately.
+
+### Operator-controlled API preview
+
+Auto Ontology owns its PostgreSQL catalog. SEOCHO requests a native YAML
+document through [the export API](https://github.com/NVIDIA/auto-ontology/blob/6fd52f0a/skills/nvidia-ontology-management/SKILL.md#L119-L121).
+It needs no access to the internal tables. There is no background sync.
+The [export service](https://github.com/NVIDIA/auto-ontology/blob/6fd52f0a/auto_ontology/server/model_interchange/service.py#L99-L119)
+can contact **every configured source** to determine SQL dialects even
+when you select one database. Its [DAL reads](https://github.com/NVIDIA/auto-ontology/blob/6fd52f0a/auto_ontology/dal/model_interchange.py#L495-L505)
+may overlap edits. A digest cannot prove atomicity. For reproducible work
+capture during a quiet window and review the resulting snapshot.
+
+For a controlled deployment, the host supplies all five variables below.
+Use a trusted HTTPS origin without a path. Numeric loopback HTTP is for
+local testing. Keep the export credential and all five settings outside
+model arguments. Bind each invocation to a workspace and authorized
+database in the host. A workspace label cannot authenticate a caller.
+
+| Variable | Host value |
+|---|---|
+| `SEOCHO_AO_URL` | Auto Ontology origin |
+| `SEOCHO_AO_API_KEY` | Secret with `modelInterchange:export` permission |
+| `SEOCHO_AO_DATABASE_ID` | One catalog ID allowed for this process |
+| `SEOCHO_AO_WORKSPACE` | Matching authorized SEOCHO workspace |
+| `SEOCHO_AO_ALLOW_EXTERNAL` | Set to `1` only if source connections are permitted |
+
+```bash
+uv run seocho ontology agent catalog --online --workspace "$SEOCHO_AO_WORKSPACE" --database "$SEOCHO_AO_DATABASE_ID"
+```
+
+The trusted Python host can call
+`tools.catalog(database_id=db_id, base_url=origin, api_key=key, allow_external=True)`.
+It must enforce the same allowlist before calling. Lower-level host code can
+use `load_catalog` or explicitly call `fetch_catalog` in
+`seocho.connectors.auto_ontology`. Do not expose the raw host functions,
+arbitrary file paths, environment variables or an unrestricted shell to an
+agent. Native YAML can contain SQL, samples and free text in memory.
+Even the projected schema names can be sensitive.
+
+The connector sends one `POST /api/model/export` for one database ID with
+format `auto_ontology`. It refuses empty scope, redirects, inconsistent
+scope and broken references. The supported subset requires at least one
+single-table term, simple identifiers and explicit unique IDs. Multi-table
+terms, duplicate YAML keys, aliases, explicit tags and unknown fields in
+the projected structures fail closed. Limits are 4 MiB, 100,000 YAML nodes,
+depth 32 and 32 KiB per serialized agent catalog response. On
+`evidence_too_large` inspect the projection in host code. On
+`export_denied` check permissions and scope. Never broaden a failed request.
 
 ## Audit an Ossie conversion
 

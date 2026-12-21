@@ -64,6 +64,7 @@ uv run pytest \
   tests/seocho/test_stream_async_in_thread.py \
   tests/seocho/test_domain_composition.py \
   tests/seocho/test_ontology_shacl_targets.py \
+  tests/seocho/test_auto_ontology_connector.py \
   tests/seocho/test_ontology_tools.py \
   tests/seocho/test_ontology_version_registry.py \
   tests/seocho/test_oxigraph_read_model.py \

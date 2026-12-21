@@ -173,7 +173,8 @@ are documented in `docs/WORKFLOW.md`.
 Basic CI and scheduled Codex workflows install with `uv sync --locked --extra ci`.
 Basic CI exercises native and external SHACL class targets with pySHACL on synthetic RDF graphs.
 It also checks the Python client against missing and mismatched Oxigraph scope fields. The Rust workspace tests the server separately.
-Basic CI compares ontology agent SDK and CLI responses and checks the version registry
+Basic CI compares ontology agent SDK and CLI responses, exercises scoped
+native exports with an in-memory HTTP socket and checks the version registry
 before database access. Live Rust and disposable PostgreSQL checks are opt-in.
 See [the ontology guide](ONTOLOGY_MODULES.md) for their commands.
 

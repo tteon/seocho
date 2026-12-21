@@ -37,7 +37,7 @@ an authenticated issuer and a revocation protocol.
 A controlled class targeting change isolated the defect. The live worker returned its
 IRI with Turtle delimiters. The SDK now exposes the same bare IRI as describe.
 Mixed data, changed inputs and disallowed workspaces fail their checks.
-A native export adapter follows separately. No answer benchmark ran.
+The native export adapter adds opt-in discovery. No answer benchmark ran.
 
 ## Context and Orientation
 

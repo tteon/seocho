@@ -171,6 +171,8 @@ are documented in `docs/WORKFLOW.md`.
 ### Locked experiment environment
 
 Basic CI and scheduled Codex workflows install with `uv sync --locked --extra ci`.
+Basic CI exercises native and external SHACL class targets with pySHACL on synthetic RDF graphs.
+
 The committed `uv.lock` is checked offline before basic CI runs. The Python
 version matrix sets `UV_PYTHON` explicitly so `.python-version` remains a local
 default. Use [the experiment environment](EXPERIMENT_PLATFORM.md) to reproduce

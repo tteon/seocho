@@ -53,8 +53,8 @@ def register_group(group: CommandGroup) -> None:
     COMMAND_GROUPS[group.name] = group
 
 
-def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="seocho", description="Graph memory for agents. Start offline with seocho demo.")
+def build_parser(*, parser_class: type[argparse.ArgumentParser] = argparse.ArgumentParser) -> argparse.ArgumentParser:
+    parser = parser_class(prog="seocho", description="Graph memory for agents. Start offline with seocho demo.")
     parser.add_argument(
         "--version", action="version", version=f"%(prog)s {_package_version()}"
     )
@@ -98,13 +98,24 @@ def _print_error(exc: BaseException, *, debug: bool) -> None:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
-    parser = build_parser()
-    args = parser.parse_args(list(argv) if argv is not None else None)
+    tokens = list(argv) if argv is not None else sys.argv[1:]
+    route = tokens[1:] if tokens[:1] == ["--debug"] else tokens
+    if route[:2] == ["ontology", "agent"]:
+        from .ontology_agent import AgentParser, usage_error
+
+        # Never let a later argument silently replace a host-supplied scope or pin.
+        flags = [arg.partition("=")[0] for arg in route[2:] if arg.startswith("--")]
+        if len(flags) != len(set(flags)):
+            raise SystemExit(usage_error())
+        parser = build_parser(parser_class=AgentParser)
+    else:
+        parser = build_parser()
+    args = parser.parse_args(tokens)
     debug = bool(getattr(args, "debug", False))
 
     # Local demos and schema drafts must not initialize external exporters.
     offline = args.command == "demo" or (
-        args.command == "ontology" and args.ontology_command in {"modules", "compose"}
+        args.command == "ontology" and args.ontology_command in {"modules", "compose", "agent"}
     )
     if not offline:
         _configure_tracing(debug)

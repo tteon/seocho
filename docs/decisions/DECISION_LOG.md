@@ -2,6 +2,9 @@
 
 ## 2026-12-21
 
+- [Proposed] [ADR-0251](ADR-0251-ontology-tools.md)
+  - pin a vocabulary version separately from validating a graph or reading a term
+
 - [Proposed] [ADR-0250](ADR-0250-ontology-modules.md)
   - compose selected vocabularies and keep profile selection independent of storage
 

@@ -28,6 +28,10 @@ from typing import Any
 # root until it is listed here, which is deliberate — the package surface is
 # declared, not inferred at import time.
 _EXPORTS = {
+    "OntologyVersionRegistry": "version_registry",
+    "OntologyTools": "agent_tools",
+    "OntologyResult": "agent_tools",
+    "AgentIssue": "agent_tools",
     "AmbiguityQuarantine": "ambiguity",
     "AmbiguousEntity": "ambiguity",
     "MappingProposal": "ambiguity",

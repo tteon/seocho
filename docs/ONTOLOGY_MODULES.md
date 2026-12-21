@@ -136,3 +136,119 @@ The last command should reject the reading. Previously generated bundles
 retain their original shapes and hashes. Rebuild in a new directory and
 revalidate before using the new bundle. A conforming result on an unrelated
 RDF type alone tells you nothing about sensor coverage.
+
+## Check a batch from an agent
+
+Use the fresh `plant-v1` directory built above. Give the host sole control
+over the workspace, files, socket and expected digest. Use local bundles
+and data that the host trusts. These tools do not sandbox RDF processing.
+
+```bash
+echo '<urn:probe> a <http://www.w3.org/ns/sosa/Sensor> ; <https://seocho.dev/ontology/id> "001" .' > reading.ttl
+uv run seocho ontology agent describe --workspace plant --bundle plant-v1
+uv run seocho ontology agent validate --workspace plant --bundle plant-v1 --data reading.ttl
+```
+
+```python
+from seocho.ontology import OntologyTools
+
+tools = OntologyTools("plant")
+info = tools.describe("plant-v1")
+assert info.ok, info.error
+assert "http://www.w3.org/ns/sosa/Sensor" in info.data["targets"]
+for _ in range(2):
+    result = tools.validate("plant-v1", "reading.ttl", reuse=True)
+    if not result.ok:
+        print(result.error.code, result.error.hint)
+        break
+    print(result.data["typed_nodes"], result.data["reused"])
+```
+
+The first pass prints `1 False`, the second `1 True`. The default runs a
+fresh check. Only the same SDK instance can reuse its last successful opt-in
+check. Each call verifies the bundle and hashes the exact input bytes.
+The policy records the parser base IRI, Turtle format, RDFS inference and
+library versions. Relative terms use a fixed base unless Turtle declares
+one. A CLI invocation has no cache from previous processes.
+
+Each command returns one JSON object with `schema_version` set to
+`seocho.ontology_agent.v1`, `operation`, `workspace_id`, `ok`, `data` and
+`error`. The SDK exposes `to_dict()` and `to_json()`. Exit 0 means success,
+1 means an operation failed and 2 means invalid arguments. On failure use
+`error.code`, `error.hint` and `error.retryable`. Never retry a rejected
+graph unchanged. Command help remains human-readable.
+
+| Code | Action |
+|---|---|
+| `no_targets` | Provide a nonempty batch with an explicit target type or a declared subclass. |
+| `untargeted_subjects` | Type every data subject or separate the batches. |
+| `constraint_violation` | Correct the listed property paths and validate again. |
+| `invalid_bundle`, `invalid_shapes`, `validation_failed` | Check the files, Turtle syntax and class targets. Rebuild outdated bundles. |
+| `bundle_changed`, `scope_mismatch` | Stop and verify the host pin and worker configuration. |
+| `ambiguous_term`, `term_not_found` | Choose a known IRI from the intended vocabulary. |
+| `socket_unavailable` | Check the worker and retry with a bound on attempts. |
+
+This stricter batch check counts subjects before inference. A subject that
+only declares a subclass is schema metadata. Merely appearing as an object
+does not make a node a checked record. Domain or range inference alone
+cannot establish coverage. Existing `rdf-governance` semantics are unchanged.
+
+### Pin a version across processes
+
+With the `postgres` extra, an operator can install a registry in a dedicated
+SEOCHO database. Use a trusted psycopg connection called `conn`. Authorize
+workspaces in the host. Use a separate installer role and give readers
+schema usage and table SELECT only. Registrars also need INSERT.
+
+```python
+from seocho.ontology import OntologyTools, OntologyVersionRegistry
+
+registry = OntologyVersionRegistry(conn, workspace_id="plant")
+registry.install()  # Installation step only
+pin = registry.register("plant-v1")
+saved = registry.resolve(pin["package_id"], pin["version"])
+if saved is None:
+    raise LookupError("Unregistered vocabulary")
+tools = OntologyTools("plant", expected_bundle_sha256=saved["bundle_sha256"])
+assert tools.describe("plant-v1").ok
+```
+
+The caller manages its outer transaction. At READ COMMITTED, repeated
+registration of the same digest succeeds. A conflicting digest raises
+`ValueError`. Under stricter isolation retry serialization failures at the
+transaction boundary. The table stores version metadata only. Pass
+`--bundle-sha256` from a trusted pin on the CLI. Without a pin, callers
+follow the current self-consistent bundle. Hashes do not authenticate authors.
+
+### Look up a term in a local worker
+
+From the repository root, create a private directory and a new config.
+Start the optional Rust worker in a separate terminal using the same directory.
+
+```bash
+mkdir -m 700 plant-worker
+uv run seocho ontology agent configure --workspace plant --bundle plant-v1 --socket plant-worker/read.sock --output plant-worker/config.json
+cargo run --locked --manifest-path rust/Cargo.toml -p seocho-oxigraph-read-model -- plant-worker/config.json
+```
+
+```bash
+uv run seocho ontology agent lookup --workspace plant --bundle plant-v1 --socket plant-worker/read.sock --term Sensor
+```
+
+The result uses the bare IRI shown by `describe`. The daemon checks the
+loaded Turtle bytes. The strict client checks workspace and both digests
+even on a miss. A mismatched or legacy worker cannot supply an answer.
+The config command refuses to overwrite a file. Change the config and
+restart the worker when the version changes. Keep untrusted clients off
+the socket.
+
+To exercise the live checks, first make the local Docker image `postgres:16`
+available. The test never pulls an image. These checks require Linux, the
+PostgreSQL extra and the compiled worker.
+
+```bash
+cargo build --locked --manifest-path rust/Cargo.toml -p seocho-oxigraph-read-model
+SEOCHO_TEST_REGISTRY_POSTGRES=1 SEOCHO_TEST_OXIGRAPH="$PWD/rust/target/debug/seocho-oxigraph-read-model" uv run --extra ci --extra postgres pytest -q tests/seocho/test_ontology_tools.py tests/seocho/test_ontology_version_registry.py
+```
+
+Adjust the binary path when using a custom Cargo target directory.

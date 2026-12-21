@@ -79,6 +79,10 @@ The [offline example](examples/domain_ontologies.py) checks the same reading
 with each selection. [Choose modules or extend your own schema](docs/ONTOLOGY_MODULES.md)
 for a library, a care facility, an organization or another domain.
 
+For an agent, [validate a batch and look up a term](docs/ONTOLOGY_MODULES.md#check-a-batch-from-an-agent)
+with Python `OntologyTools` or `seocho ontology agent`. Both return the same
+JSON fields, including a recovery hint when a check fails.
+
 ## Choose your next step
 
 | I want to… | Start here | What I need |

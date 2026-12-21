@@ -221,7 +221,7 @@ def _letter_grade(score: float, *, blocking: bool) -> str:
 def _score_structural_integrity(
     ontology: Ontology, weight: float
 ) -> tuple[DimensionScore, List[WeakPoint]]:
-    """Reuse the FIBO/ISO-704 hygiene linter. ERRORS are blocking and dominate;
+    """Reuse the vocabulary hygiene linter. ERRORS are blocking and dominate;
     WARNINGS are soft quality deductions."""
     lint = lint_ontology(ontology)
     errors = lint["errors"]

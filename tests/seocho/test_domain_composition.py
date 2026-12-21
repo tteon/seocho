@@ -212,6 +212,11 @@ def test_cli_native_extension_receipt_and_no_overwrite(
     assert receipt["ontology"] == Ontology.load(out).to_dict()
     assert receipt["origins"]["relationship/PART_OF"] == "local"
     assert "sosa" in receipt["sources"]
+    assert main(["ontology", "check", "--schema", str(out)]) == 0
+    output = capsys.readouterr()
+    warnings = output.out + output.err
+    assert "Class 'Pump' has no definition." in warnings
+    assert "FIBO" not in warnings
     original = out.read_bytes()
     assert main(args) == 1
     assert out.read_bytes() == original

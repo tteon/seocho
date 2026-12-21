@@ -164,7 +164,9 @@ def test_last_opportunity_respects_host_gates(
 
 
 @pytest.mark.parametrize("turns,tools", [(2, 3), (3, 2), (2, 2)])
-def test_repair_slot_is_opt_in_and_cannot_resolve_intent(turns, tools):
+def test_repair_slot_is_opt_in_and_cannot_resolve_intent(
+    turns: int, tools: int
+) -> None:
     from seocho.semantic_layer.interactive_sql import submission_window
 
     slot = PendingSQL(TURN, ("role",))
@@ -187,7 +189,7 @@ def test_repair_slot_is_opt_in_and_cannot_resolve_intent(turns, tools):
     )
 
 
-def test_repair_advice_never_extends_budget_or_authorizes_execution():
+def test_repair_advice_never_extends_budget_or_authorizes_execution() -> None:
     from seocho.semantic_layer.interactive_sql import submission_window
 
     slot = PendingSQL(TURN, ())

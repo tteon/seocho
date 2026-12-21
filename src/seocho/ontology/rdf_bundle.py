@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, Mapping
 
-from .governance import _render_shacl_turtle
+from .governance import _build_shacl_export
 
 if TYPE_CHECKING:
     from .core import Ontology
@@ -39,6 +39,7 @@ def build_rdf_ontology_bundle(
     derived interchange format so Oxigraph and Neo4j/n10s consume exactly the
     same vocabulary without creating a second editable schema.
     """
+    shacl_turtle = _build_shacl_export(ontology)["turtle"]
     directory = Path(output_dir)
     directory.mkdir(parents=True, exist_ok=True)
     jsonld_path = directory / "ontology.jsonld"
@@ -55,7 +56,7 @@ def build_rdf_ontology_bundle(
     # The established serializer uses rdflib and therefore raises an actionable
     # install error when RDF support is not installed.
     ontology.to_ttl(turtle_path)
-    shacl_path.write_text(_render_shacl_turtle(ontology.to_shacl()), encoding="utf-8")
+    shacl_path.write_text(shacl_turtle, encoding="utf-8")
 
     files: Dict[str, str] = {}
     for path in (jsonld_path, turtle_path, shacl_path):

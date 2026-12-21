@@ -125,14 +125,9 @@ class PendingSQL:
         tools_left: int,
         can_ask: bool,
         can_submit: bool,
+        reserve_repair: bool = False,
     ) -> Literal["ask_user", "submit", "auto", "stop"]:
         self._check(turn)
-        if (
-            any(type(n) is not int for n in (turns_left, tools_left))
-            or type(can_ask) is not bool
-            or type(can_submit) is not bool
-        ):
-            raise Clarify("invalid tool availability")
         return next_action(
             turns_left=turns_left,
             tools_left=tools_left,
@@ -140,6 +135,7 @@ class PendingSQL:
             can_submit=can_submit,
             needs_clarification=bool(self._open),
             has_draft=self._draft is not None,
+            reserve_repair=reserve_repair,
         )
 
     def take_for_validation(
@@ -171,14 +167,16 @@ def submission_window(
     can_submit: bool,
     blocked: bool,
     needs_clarification: bool,
+    reserve_repair: bool = False,
 ) -> Literal["continue", "offer_submit", "stop"]:
-    """Advise on the host's discretionary wait at the final opportunity only.
+    """Advise on the host's discretionary wait before submission.
 
-    Count the current decision in both budgets. Earlier decisions stay under
-    normal host control. Offering a tool never authorizes or executes SQL.
+    Count the current decision in both budgets. With reserve_repair enabled
+    the host may also drop its delay one step earlier if all gates allow it.
+    Offering a tool never authorizes or executes SQL.
     """
-    if min(turns_left, tools_left) > 1:
-        return "continue"
+    if type(blocked) is not bool or type(needs_clarification) is not bool:
+        raise Clarify("invalid tool availability")
     action = next_action(
         turns_left=turns_left,
         tools_left=tools_left,
@@ -186,5 +184,8 @@ def submission_window(
         can_submit=can_submit,
         needs_clarification=blocked or needs_clarification,
         has_draft=False,
+        reserve_repair=reserve_repair,
     )
-    return "offer_submit" if action == "submit" else "stop"
+    if action == "submit":
+        return "offer_submit"
+    return "continue" if min(turns_left, tools_left) > 1 else "stop"

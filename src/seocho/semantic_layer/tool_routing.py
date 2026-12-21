@@ -57,18 +57,26 @@ def next_action(
     can_submit: bool,
     needs_clarification: bool,
     has_draft: bool,
+    reserve_repair: bool = False,
 ) -> Literal["ask_user", "submit", "auto", "stop"]:
     """Hint for an interactive SQL loop. Include the current step in each budget.
 
     The host derives availability from the offered tools, wallet and policy.
     A previous failure may require another question before a new submission.
+    With reserve_repair the host can request an earlier submission and
+    still use the final step for validation feedback.
     """
+    if any(type(n) is not int for n in (turns_left, tools_left)) or any(
+        type(flag) is not bool
+        for flag in (can_submit, can_ask, needs_clarification, has_draft, reserve_repair)
+    ):
+        raise Clarify("invalid tool availability")
     left = min(turns_left, tools_left)
     if left <= 0:
         return "stop"
     if needs_clarification:
         return "ask_user" if can_ask and left > 1 else "stop"
-    if left == 1 or (has_draft and left <= 3):
+    if left == 1 or (reserve_repair and left == 2) or (has_draft and left <= 3):
         if can_submit:
             return "submit"
         if left == 1:

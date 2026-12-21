@@ -161,3 +161,52 @@ def test_last_opportunity_respects_host_gates(
         )
         == expected
     )
+
+
+@pytest.mark.parametrize("turns,tools", [(2, 3), (3, 2), (2, 2)])
+def test_repair_slot_is_opt_in_and_cannot_resolve_intent(
+    turns: int, tools: int
+) -> None:
+    from seocho.semantic_layer.interactive_sql import submission_window
+
+    slot = PendingSQL(TURN, ("role",))
+    state = dict(turns_left=turns, tools_left=tools, can_submit=True)
+    assert slot.action(TURN, **state, can_ask=True, reserve_repair=True) == "ask_user"
+    assert slot.action(TURN, **state, can_ask=False, reserve_repair=True) == "stop"
+    for blocked, required in [(True, False), (False, True), (False, False)]:
+        offer = submission_window(
+            **state, blocked=blocked, needs_clarification=required, reserve_repair=True
+        )
+        assert offer == ("continue" if blocked or required else "offer_submit")
+    slot.confirm(TURN, "role", evidence_ref="verified-choice", preserves_draft=False)
+    assert slot.action(TURN, **state, can_ask=True) == "auto"
+    assert slot.action(TURN, **state, can_ask=True, reserve_repair=True) == "submit"
+    assert (
+        slot.action(
+            TURN, **dict(state, can_submit=False), can_ask=True, reserve_repair=True
+        )
+        == "auto"
+    )
+
+
+def test_repair_advice_never_extends_budget_or_authorizes_execution() -> None:
+    from seocho.semantic_layer.interactive_sql import submission_window
+
+    slot = PendingSQL(TURN, ())
+    options = dict(can_submit=True, reserve_repair=True)
+    assert [
+        slot.action(TURN, turns_left=n, tools_left=4, can_ask=True, **options)
+        for n in (3, 2, 1, 0)
+    ] == ["auto", "submit", "submit", "stop"]
+    with pytest.raises(Clarify):
+        take(slot)
+    for flag in (1, "false", None):
+        with pytest.raises(Clarify):
+            submission_window(
+                turns_left=2,
+                tools_left=2,
+                can_submit=True,
+                blocked=False,
+                needs_clarification=False,
+                reserve_repair=flag,
+            )

@@ -1000,6 +1000,15 @@ unavailable tool or exhausted budget returns `stop` at that boundary.
 The host still checks the tool arguments, permitted SQL and result.
 This helper never confirms an answer or submits one.
 
+For a host that returns actionable validation errors, pass
+`reserve_repair=True` to `submission_window`, `PendingSQL.action` or
+`next_action`. With two opportunities left and all gates open, the host
+can request submission now and keep the final call for a correction.
+A successful submission ends the phase. Recheck budgets and permissions
+before a retry. An unanswered clarification stays unresolved, even if
+the simulator replied. Earlier offers can displace useful retrieval.
+The option defaults to false.
+
 For additional context, use `select_evidence(ranked, visible)` with up to
 six distinct visible IDs. Supply a scoped `dependencies` reader only for
 questions that need linked definitions. At most three lexical anchors

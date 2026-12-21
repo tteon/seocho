@@ -24,6 +24,8 @@ A fixed five-node reading produced 8, 4 and 0 closed-schema errors for IOF, IOF 
 
 The library query retained only CURATES across four database names. The two scripted document examples used domain-neutral fallback instructions. The notebook's offline cells loaded three indexing designs and three agent designs. These checks do not evaluate inference accuracy, live retrieval, service performance or full OWL semantics.
 
+A review case used two sensors with the same reading name. Staging the schema originally emitted a uniqueness constraint on the name alone. The SDK and extraction now generate one constraint on the ordered pair. The recorded driver test covers the emitted statements, independent unique properties, indexes and discovered types. Existing database constraints require a separate migration.
+
 ## Context and Orientation
 
 The Python SDK in src/seocho supplies Ontology to prompt generation and query planning. The extraction service manages database configuration. The CLI in src/seocho/cli/ontology.py handles offline drafts.

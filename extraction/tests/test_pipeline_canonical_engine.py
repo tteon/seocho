@@ -1,27 +1,12 @@
-import os
-import sys
-import types
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-fake_pandas = types.ModuleType("pandas")
-fake_pandas.DataFrame = object
-fake_pandas.NA = object()
-fake_pandas.read_csv = lambda *args, **kwargs: None
-fake_pandas.read_json = lambda *args, **kwargs: None
-fake_pandas.read_parquet = lambda *args, **kwargs: None
-sys.modules.setdefault("pandas", fake_pandas)
-fake_neo4j = types.ModuleType("neo4j")
-fake_neo4j.GraphDatabase = object
-fake_neo4j_exceptions = types.ModuleType("neo4j.exceptions")
-fake_neo4j_exceptions.ServiceUnavailable = RuntimeError
-fake_neo4j_exceptions.SessionExpired = RuntimeError
-sys.modules.setdefault("neo4j", fake_neo4j)
-sys.modules.setdefault("neo4j.exceptions", fake_neo4j_exceptions)
+import pytest
 
-from .. import schema_manager  # noqa: E402
-from .. import pipeline as pipeline_module  # noqa: E402
-from seocho import NodeDef, Ontology, P, RelDef  # noqa: E402
+from seocho import NodeDef, Ontology, P, RelDef
+
+from .. import pipeline as pipeline_module
+from .. import schema_manager
 
 
 class _FakeResponse:
@@ -118,7 +103,9 @@ def test_extraction_pipeline_uses_canonical_engine(monkeypatch, tmp_path):
         ]
     )
 
-    monkeypatch.setattr(pipeline_module, "create_llm_backend", lambda **kwargs: fake_llm)
+    monkeypatch.setattr(
+        pipeline_module, "create_llm_backend", lambda **kwargs: fake_llm
+    )
     monkeypatch.setattr(pipeline_module, "GraphLoader", _FakeGraphLoader)
     monkeypatch.setattr(pipeline_module, "VectorStore", _FakeVectorStore)
     monkeypatch.setattr(pipeline_module, "EntityDeduplicator", _FakeDeduplicator)
@@ -133,7 +120,9 @@ def test_extraction_pipeline_uses_canonical_engine(monkeypatch, tmp_path):
             system="Ontology={{ontology_name}}\nTypes={{entity_types}}",
             user="Extract {{text}}",
         ),
-        linking_prompt=SimpleNamespace(linking="Link entities for {{category}}:\n{{entities}}"),
+        linking_prompt=SimpleNamespace(
+            linking="Link entities for {{category}}:\n{{entities}}"
+        ),
     )
     cfg.get = lambda key, default=None: getattr(cfg, key, default)
 
@@ -142,7 +131,9 @@ def test_extraction_pipeline_uses_canonical_engine(monkeypatch, tmp_path):
         ontology_path=str(ontology_path),
         target_database="kgnormal",
     )
-    pipeline.process_item({"id": "doc-1", "content": "Acme acquired Beta.", "category": "finance"})
+    pipeline.process_item(
+        {"id": "doc-1", "content": "Acme acquired Beta.", "category": "general"}
+    )
 
     assert "Ontology=company_memory" in fake_llm.calls[0]["system"]
     loaded_graph, source_id, database = pipeline.graph_loader.loaded[0]
@@ -154,3 +145,63 @@ def test_extraction_pipeline_uses_canonical_engine(monkeypatch, tmp_path):
     assert loaded_graph["nodes"][0]["label"] == "Company"
     assert loaded_graph["relationships"][0]["type"] == "ACQUIRED"
     assert pipeline.vector_store.docs == [("doc-1", "Acme acquired Beta.")]
+
+
+def test_staged_schema_respects_the_whole_observation_identity(tmp_path):
+    ontology = Ontology(
+        "measurements",
+        nodes={
+            "Observation": NodeDef(
+                properties={
+                    "name": P(str, unique=True),
+                    "sensor": P(str),
+                    "event": P(str, unique=True),
+                    "value": P(float, index=True),
+                },
+                identity_keys=["name", "sensor"],
+            ),
+            "Station": NodeDef(properties={"code": P(str)}, identity_keys=["code"]),
+        },
+    )
+    path = tmp_path / "schema.yaml"
+    ontology.to_yaml(path)
+    manager = schema_manager.SchemaManager.__new__(schema_manager.SchemaManager)
+    manager.driver = MagicMock()
+    session = manager.driver.session.return_value.__enter__.return_value
+    records = {
+        "nodes": [
+            {
+                "label": "Observation",
+                "id": sensor,
+                "properties": {"name": "Temperature", "sensor": sensor},
+            }
+            for sensor in ("s1", "s2")
+        ]
+        + [{"label": "NewLabel", "id": "n1"}]
+    }
+    manager.update_schema_from_records(records, path)
+    manager.apply_schema("plant", path)
+
+    statements = [call.args[0] for call in session.run.call_args_list]
+    constraints = {s for s in statements if s.startswith("CREATE CONSTRAINT")}
+    expected = Ontology.from_yaml(path).to_cypher_constraints()
+    assert constraints == {s for s in expected if s.startswith("CREATE CONSTRAINT")}
+    assert any("REQUIRE (n.name, n.sensor) IS UNIQUE" in s for s in constraints)
+    assert not any("REQUIRE n.name IS UNIQUE" in s for s in constraints)
+    assert any("ON (n.value)" in s for s in statements)
+
+
+def test_staging_does_not_apply_partial_or_invalid_identity_keys(tmp_path):
+    path = tmp_path / "schema.yaml"
+    manager = schema_manager.SchemaManager.__new__(schema_manager.SchemaManager)
+    manager.driver = MagicMock()
+    session = manager.driver.session.return_value.__enter__.return_value
+    for invalid in ("missing", "bad key", "name"):
+        node = NodeDef(
+            properties={"name": P(str, unique=True), "bad key": P(str)},
+            identity_keys=["name", invalid],
+        )
+        Ontology("sample", nodes={"Reading": node}).to_yaml(path)
+        with pytest.raises(ValueError, match="identity"):
+            manager.apply_schema("plant", path)
+        session.run.assert_not_called()

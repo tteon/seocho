@@ -213,6 +213,39 @@ class NodeDef:
         unique = self.unique_properties
         return unique[:1]
 
+    def validate_identity_keys(self, label: str) -> None:
+        """Reject incomplete identities before composing or applying a schema."""
+        keys = self.identity_keys
+        if (
+            not isinstance(keys, (list, tuple))
+            or any(not isinstance(k, str) or k not in self.properties for k in keys)
+            or len(set(keys)) != len(keys)
+        ):
+            raise ValueError(f"Invalid identity keys for {label}")
+
+    def uniqueness_constraints(self, label: str, *, workspace_scoped: bool = False) -> List[str]:
+        """Build the same uniqueness rules for SDK writes and staged extraction."""
+        groups: List[Tuple[str, List[str]]] = []
+        # A name can be shared across sensors. Only the entire declared tuple
+        # identifies an observation, even if name also carries a unique flag.
+        keys = self.identity_keys
+        if keys and (len(keys) > 1 or keys[0] in self.properties):
+            groups.append(("identity", keys))
+        groups.extend((key, [key]) for key in self.unique_properties if key not in keys)
+
+        statements = []
+        for name, members in groups:
+            columns = [f"n.{key}" for key in members]
+            if workspace_scoped:
+                columns.insert(0, "n._workspace_id")
+                name += "_workspace"
+            target = columns[0] if len(columns) == 1 else f"({', '.join(columns)})"
+            statements.append(
+                f"CREATE CONSTRAINT constraint_{label}_{name}_unique IF NOT EXISTS "
+                f"FOR (n:{label}) REQUIRE {target} IS UNIQUE"
+            )
+        return statements
+
     @property
     def indexed_properties(self) -> List[str]:
         return [name for name, p in self.properties.items() if p.index]
@@ -1839,40 +1872,7 @@ class Ontology:
         """Generate Cypher CREATE CONSTRAINT / CREATE INDEX statements."""
         stmts: List[str] = []
         for label, nd in self.nodes.items():
-            # seocho-uxs: when a composite identity is declared, the identity
-            # is the TUPLE — a per-property UNIQUE on a member (e.g. name)
-            # would wrongly reject two distinct entities that share that
-            # member (two probes reporting temperature). Emit one composite
-            # uniqueness constraint over the identity members instead, and
-            # skip the per-member UNIQUE.
-            identity = set(nd.identity_keys)
-            if len(nd.identity_keys) == 1:
-                # A single identity key IS the identity, so it takes a plain
-                # UNIQUE. Previously the composite branch needed >1 key and the
-                # per-property branch skipped anything in `identity`, so a class
-                # with exactly one identity key got no constraint at all --
-                # silently, and precisely for the property the writer dedupes on.
-                (only,) = nd.identity_keys
-                if only in nd.properties:
-                    if workspace_scoped:
-                        stmts.append(f"CREATE CONSTRAINT constraint_{label}_identity_workspace_unique IF NOT EXISTS FOR (n:{label}) REQUIRE (n._workspace_id, n.{only}) IS UNIQUE")
-                    else:
-                        stmts.append(f"CREATE CONSTRAINT constraint_{label}_identity_unique IF NOT EXISTS FOR (n:{label}) REQUIRE n.{only} IS UNIQUE")
-            if len(nd.identity_keys) > 1:
-                props = ", ".join(["n._workspace_id", *[f"n.{k}" for k in nd.identity_keys]]) if workspace_scoped else ", ".join(f"n.{k}" for k in nd.identity_keys)
-                cname = f"constraint_{label}_identity_workspace_unique" if workspace_scoped else f"constraint_{label}_identity_unique"
-                stmts.append(
-                    f"CREATE CONSTRAINT {cname} IF NOT EXISTS "
-                    f"FOR (n:{label}) REQUIRE ({props}) IS UNIQUE"
-                )
-            for pname, p in nd.properties.items():
-                if p.unique and pname not in identity:
-                    cname = f"constraint_{label}_{pname}_workspace_unique" if workspace_scoped else f"constraint_{label}_{pname}_unique"
-                    props = f"(n._workspace_id, n.{pname})" if workspace_scoped else f"n.{pname}"
-                    stmts.append(
-                        f"CREATE CONSTRAINT {cname} IF NOT EXISTS "
-                        f"FOR (n:{label}) REQUIRE {props} IS UNIQUE"
-                    )
+            stmts.extend(nd.uniqueness_constraints(label, workspace_scoped=workspace_scoped))
             for pname, p in nd.properties.items():
                 if p.index and not p.unique:
                     iname = f"index_{label}_{pname}"

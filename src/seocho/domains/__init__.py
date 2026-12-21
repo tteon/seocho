@@ -150,6 +150,8 @@ def compose_domain(
                         raise ValueError(
                             f"{ref} contains invalid characters in {identifier!r}"
                         )
+                if isinstance(term, NodeDef):
+                    term.validate_identity_keys(ref)
                 if label in target:
                     if _normalized(target[label]) != _normalized(term):
                         raise ValueError(

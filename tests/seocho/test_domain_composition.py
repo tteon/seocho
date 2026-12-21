@@ -372,3 +372,11 @@ def test_extended_schema_keeps_identity_and_role_constraints() -> None:
         },
     ).ontology
     assert Ontology.from_jsonld_dict(model.to_jsonld()).to_dict() == model.to_dict()
+
+
+@pytest.mark.parametrize("keys", [["id", "absent"], ["id", "id"]])
+def test_extension_rejects_incomplete_or_duplicate_identity(keys: list[str]) -> None:
+    site = _custom()
+    site.nodes["Pump"].identity_keys = keys
+    with pytest.raises(ValueError, match="Invalid identity keys"):
+        compose_domain(site, include=["sosa"])

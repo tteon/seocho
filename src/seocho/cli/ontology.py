@@ -13,7 +13,7 @@ import json
 from pathlib import Path
 
 from ..exceptions import SeochoError
-from . import domain_ontology
+from . import domain_ontology, ontology_agent
 
 
 def register(subparsers) -> None:
@@ -21,6 +21,7 @@ def register(subparsers) -> None:
     ontology_subparsers = ontology_parser.add_subparsers(dest="ontology_command", required=True)
 
     domain_ontology.register(ontology_subparsers)
+    ontology_agent.register(ontology_subparsers)
     ontology_check_parser = ontology_subparsers.add_parser("check", help="Validate one ontology definition")
     ontology_check_parser.add_argument("--schema", required=True, help="Ontology file (JSON-LD, YAML, or TTL)")
     ontology_check_parser.add_argument("--json", dest="output_json", action="store_true", help="Emit JSON")
@@ -270,6 +271,8 @@ def register(subparsers) -> None:
 
 
 def handle(args: argparse.Namespace) -> int:
+    if args.ontology_command == "agent":
+        return ontology_agent.handle(args)
     if args.ontology_command in {"modules", "compose"}:
         return domain_ontology.handle(args)
 

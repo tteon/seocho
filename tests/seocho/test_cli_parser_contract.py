@@ -28,7 +28,7 @@ EXPECTED_ONTOLOGY_SUBCOMMANDS = {
     "check", "export", "diff", "report", "inspect-owl", "review",
     "datahub", "datahub-queue", "select-guardrail", "datahub-apply", "eval-answers", "learn", "import",
     "templates", "clone", "modules", "compose", "rdf-governance", "bundle", "activate", "status",
-    "lease", "lock", "gc", "context",
+    "lease", "lock", "gc", "context", "agent",
 }
 
 

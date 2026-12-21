@@ -18,7 +18,9 @@ authenticated router. It exercises reviewed report reuse and bounded SQL routing
 with local SQLite fixtures. It also checks request-local draft isolation and
 visibility during optional evidence lookup. Synthetic Ossie and Auto Ontology
 documents cover role selection and grouped keys with a simulated catalog.
-Live PostgreSQL and converter checks run separately. The [disposable database check](AGENT_MEMORY.md#isolated-service)
+The semantic report tests check independent confirmation, duplicate arguments,
+role evidence and withdrawal. Their PostgreSQL case requires a disposable
+fixture and skips by default. Live PostgreSQL and converter checks run separately. The [disposable database check](AGENT_MEMORY.md#isolated-service)
 runs separately and requires local Docker images.
 
 ## What Belongs In `.github/`

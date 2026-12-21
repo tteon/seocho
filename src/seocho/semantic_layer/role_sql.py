@@ -5,7 +5,7 @@ import re
 import sqlite3
 from collections.abc import Callable, Mapping
 from contextlib import AbstractContextManager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Literal
 
 from seocho.memory.agent.types import MetricRequest, MetricResult, text
@@ -16,7 +16,9 @@ class Clarify(ValueError):
 
 
 def ident(value: str) -> str:
-    if not isinstance(value, str) or not re.fullmatch("[a-z_][a-z0-9_]*", value):
+    if not isinstance(value, str) or not re.fullmatch(
+        "[A-Za-z_][A-Za-z0-9_]{0,62}", value
+    ):
         raise Clarify("identifier outside the catalog grammar")
     return '"' + value + '"'
 
@@ -60,7 +62,7 @@ class Field:
 @dataclass(frozen=True)
 class Sum:
     table: str
-    key: str
+    key: str | tuple[str, ...]
     column: str
     unit: str
     evidence: str
@@ -72,6 +74,8 @@ class Catalog:
     edges: Mapping[str, Edge | CompositeEdge]
     fields: Mapping[str, Field]
     sums: Mapping[str, Sum]
+    # A registered role requires its own evidence and total coverage.
+    role_sources: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -214,6 +218,8 @@ def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compile
     base = metric.table
     if sqltype(base, metric.column) != "INTEGER":
         raise Clarify("expected integral measure")
+    if not isinstance(metric.key, str) or cat.role_sources:
+        raise Clarify("registered roles and composite grains require verified reports")
     sqltype(base, metric.key)
     if [n for n, (_, pk) in schemas[base].items() if pk] != [metric.key]:
         raise Clarify("requires a single declared primary key")

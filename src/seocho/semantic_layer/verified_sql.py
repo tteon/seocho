@@ -12,7 +12,7 @@ from uuid import UUID
 
 from seocho.memory.agent.types import digest, text
 
-from .role_sql import Catalog, Clarify, Field, _bind_fields, ident
+from .role_sql import Catalog, Clarify, Edge, Field, _bind_fields, ident
 
 Value = str | int
 Output = tuple[tuple[str, str], ...]
@@ -24,7 +24,7 @@ class Dataset:
     workspace_id: str
     dataset_id: str
     table: str
-    key: str
+    key: str | tuple[str, ...]
     catalog: Catalog
 
 
@@ -159,8 +159,15 @@ class _Schema:
     def primary(self, table: str, key: str | tuple[str, ...]) -> None:
         if isinstance(key, tuple):
             pk = {c for c, (_, primary) in self.columns(table).items() if primary}
-            if self.namespace != "public" or len(key) != len(pk) or set(key) != pk:
+            if (
+                self.namespace != "public"
+                or len(key) < 2
+                or len(key) != len(pk)
+                or set(key) != pk
+            ):
                 raise Clarify("expected the complete target primary key")
+            for part in key:
+                self.kind(table, part)
             return
         kind = self.kind(table, key)
         if [c for c, (_, pk) in self.columns(table).items() if pk] != [key]:
@@ -233,6 +240,11 @@ def compile_plan(db: Any, data: Dataset, plan: Plan, expected: Output) -> Bound:
     check_projection(tuple(k for k, _ in output), tuple(k for k, _ in expected))
     if expected != output:
         raise Clarify("projection differs from requested columns, order or types")
+    roles = tuple(dict.fromkeys(r for field in fields for r in field.role))
+    if cat.role_sources:
+        if set(cat.role_sources) != set(cat.edges):
+            raise Clarify("incomplete role evidence")
+        evidence.extend(cat.role_sources.get(r, "") for r in roles)
     if not all(evidence):
         raise Clarify("missing source")
     sources = tuple(dict.fromkeys(text(e) for e in evidence))
@@ -243,11 +255,12 @@ def compile_plan(db: Any, data: Dataset, plan: Plan, expected: Output) -> Bound:
             cat, data.table, fields, schema.kind, schema.namespace, schema.primary
         )
         table = f"{schema.namespace}.{ident(data.table)}"
-        grain = f"a0.{ident(data.key)}"
+        keys = (data.key,) if isinstance(data.key, str) else data.key
+        grain = [f"a0.{ident(k)}" for k in keys]
         select = [
             f"{c} AS {ident(k)}" for c, k in zip(columns[:n], plan.fields, strict=True)
         ]
-        checks = [f"{grain} IS NULL"]
+        checks = [f"{part} IS NULL" for part in grain]
         if metric:
             if schema.kind(data.table, metric.column) != "INTEGER":
                 raise Clarify("integer measure required")
@@ -256,7 +269,16 @@ def compile_plan(db: Any, data: Dataset, plan: Plan, expected: Output) -> Bound:
             if schema.namespace == "main":
                 checks.append(f"typeof({amount}) <> 'integer'")
             select.append(f"SUM({amount}) AS {ident(plan.metric)}")
-        guard = f"SELECT 1 FROM {table} AS a0 WHERE " + " OR ".join(checks) + " LIMIT 1"
+        guard_from = f"FROM {table} AS a0"
+        if cat.role_sources and joins:
+            # Check every registered hop before WHERE can hide lost facts.
+            # A complete target PK makes each match unique and non-null.
+            guard_from += " " + " ".join(joins)
+            for i, path in enumerate(paths, 1):
+                edge = cat.edges[path[-1]]
+                ref = edge.ref if isinstance(edge, Edge) else edge.pairs[0][1]
+                checks.append(f"a{i}.{ident(ref)} IS NULL")
+        guard = f"SELECT 1 {guard_from} WHERE " + " OR ".join(checks) + " LIMIT 1"
         sql = f"SELECT {', '.join(select)} FROM {table} AS a0"
         if joins:
             sql += " " + " ".join(joins)
@@ -268,7 +290,9 @@ def compile_plan(db: Any, data: Dataset, plan: Plan, expected: Output) -> Bound:
         if metric and n:
             sql += " GROUP BY " + ", ".join(columns[:n])
         if n:
-            sql += " ORDER BY " + (", ".join(columns[:n]) if metric else grain)
+            sql += " ORDER BY " + (
+                ", ".join(columns[:n]) if metric else ", ".join(grain)
+            )
         args = tuple(v for _, v in plan.filters)
     # Pin all used definitions, including same-version changes to role keys.
     binding = digest(
@@ -283,6 +307,10 @@ def compile_plan(db: Any, data: Dataset, plan: Plan, expected: Output) -> Bound:
         [(p, asdict(cat.edges[p[-1]])) for p in paths],
         asdict(metric) if metric else None,
     )
+    if cat.role_sources:
+        binding = digest(
+            "registered-roles-v1", binding, [(r, cat.role_sources[r]) for r in roles]
+        )
     return Bound(sql, args, output, paths, sources, binding, guard)
 
 

@@ -101,7 +101,8 @@ from one native export. Try the included catalog offline.
 application. Check which relationship paths survived an Ossie conversion
 or [offer a reviewed report by ID](examples/auto_ontology/README.md#offer-a-reviewed-report-by-id)
 on your own MCP server. Your application controls access and chooses each
-relationship. Both integrations are opt-in.
+relationship. You can also [offer a semantic report](examples/auto_ontology/README.md#offer-a-semantic-report)
+to an agent that should see only approved labels and totals.
 
 ## Reuse a reviewed SQL report
 

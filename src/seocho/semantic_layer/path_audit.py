@@ -23,8 +23,9 @@ class Audit:
     proposed: tuple[Fact, ...]
 
 
-def _check(entity: Entity, key: Value) -> None:
+def _identity(entity: Entity, key: Value) -> Value:
     _validate(Field("", entity.key, (), entity.kind, ""), key)
+    return entity.identity(key)
 
 
 Adjacency = dict[tuple[str, Value], dict[str, set[Value]]]
@@ -42,8 +43,7 @@ def _index(program: Program, facts: Iterable[Fact]) -> Adjacency:
         target = program.entities.get(edge.target)
         if not source or not target or target.key != edge.ref:
             raise Clarify("unknown edge endpoint")
-        _check(source, a)
-        _check(target, b)
+        a, b = _identity(source, a), _identity(target, b)
         adjacency[edge.source, a].setdefault(role, set()).add(b)
     return adjacency
 
@@ -57,7 +57,7 @@ def find_alternatives(
     only. Fail the complete search if it cannot finish within the walk budget.
     """
     path = program.resolve(observed)
-    _check(path.root, entity)
+    entity = _identity(path.root, entity)
     roles = tuple(step.role for step in path.steps)
     destination = path.steps[-1].edge.target
     graph = _index(program, facts)
@@ -100,7 +100,7 @@ def audit_paths(
     left, right = program.resolve(observed), program.resolve(proposed)
     if left.steps[-1].edge.target != right.steps[-1].edge.target:
         raise Clarify("different endpoint tables")
-    _check(left.root, entity)
+    entity = _identity(left.root, entity)
     adjacency = _index(program, facts)
 
     def walk(path: Path) -> tuple[tuple[Fact, ...], bool]:

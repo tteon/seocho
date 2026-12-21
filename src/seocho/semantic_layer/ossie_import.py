@@ -335,8 +335,10 @@ class ImportAudit:
         if finding.selected is None:
             raise Clarify(finding.status)
         start, end = self._terms[ref.start], self._terms[ref.end]
-        if start.table != f"{self._database}.public.{data.table}" or start.primary != (
-            data.key,
+        grain = (data.key,) if isinstance(data.key, str) else data.key
+        if (
+            start.table != f"{self._database}.public.{data.table}"
+            or start.primary != grain
         ):
             raise Clarify("wrong fact table or grain")
         route = next(p for p in finding.candidates if _names(p) == finding.selected)

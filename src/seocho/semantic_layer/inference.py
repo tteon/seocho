@@ -27,7 +27,7 @@ from .ossie_import import _foreign_keys
 from .role_sql import Catalog, Clarify, Edge, Field, ident
 from .verified_sql import Dataset, Plan, Value, _execute, compile_plan
 
-Kind = Literal["INTEGER", "TEXT", "UUID"]
+Kind = Literal["INTEGER", "TEXT", "CHAR", "UUID"]
 # Project the anchor and every hop within the verified compiler’s eight columns.
 _MAX_HOPS = 7
 
@@ -37,6 +37,14 @@ class Entity:
     label: str
     key: str
     kind: Kind
+
+    def identity(self, value: Value) -> Value:
+        """Map stored CHAR padding to the unpadded agent identity at every hop."""
+        if self.kind != "CHAR":
+            return value
+        if not isinstance(value, str):
+            raise Clarify("expected a character identity")
+        return text(value.rstrip(" "))
 
 
 @dataclass(frozen=True)
@@ -88,7 +96,7 @@ class Program:
 
         def entity(name: str) -> Entity:
             value = self.entities.get(name)
-            if not value or value.kind not in ("TEXT", "INTEGER", "UUID"):
+            if not value or value.kind not in ("TEXT", "INTEGER", "CHAR", "UUID"):
                 raise Clarify("unknown identity")
             ident(name)
             ident(value.key)
@@ -168,9 +176,12 @@ def _lookup(
     if not rows:
         return None
     (row,) = rows
-    if row[0] != key:
+    if path.root.identity(row[0]) != key:
         raise Clarify("noncanonical anchor")
-    values = row[1:]
+    values = tuple(
+        step.target.identity(value)
+        for step, value in zip(path.steps, row[1:], strict=True)
+    )
 
     def node(entity: Entity, value: Value) -> str:
         return f"{quote(entity.label, safe='')}/{quote(str(value), safe='')}"

@@ -986,7 +986,7 @@ def _build_shacl_export(ontology: Ontology) -> Dict[str, Any]:
     shacl_document = ontology.to_shacl()
     return {
         "document": shacl_document,
-        "turtle": _render_shacl_turtle(shacl_document),
+        "turtle": _render_shacl_turtle(shacl_document, ontology=ontology),
         "unsupported_rules": [],
         "stats": {
             "node_shape_count": len(shacl_document.get("shapes", [])),
@@ -999,11 +999,17 @@ def _build_shacl_export(ontology: Ontology) -> Dict[str, Any]:
     }
 
 
-def _render_shacl_turtle(shacl_document: Dict[str, Any]) -> str:
+# A Turtle IRIREF with a scheme. Relative targets would change meaning
+# when the bundle moves or the shapes are parsed from an in-memory string.
+_CLASS_IRI = re.compile(r'[A-Za-z][A-Za-z0-9+.-]*:[^\x00-\x20<>"{}|^`\\]+')
+
+
+def _render_shacl_turtle(shacl_document: Dict[str, Any], *, ontology: Ontology) -> str:
+    seocho_ns = Ontology.JSONLD_CONTEXT["seocho"]
     lines = [
         "@prefix sh: <http://www.w3.org/ns/shacl#> .",
         "@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .",
-        "@prefix seocho: <https://seocho.dev/ontology/> .",
+        f"@prefix seocho: <{seocho_ns}> .",
         "",
     ]
     for shape in shacl_document.get("shapes", []):
@@ -1012,8 +1018,15 @@ def _render_shacl_turtle(shacl_document: Dict[str, Any]) -> str:
         target_class = str(shape.get("targetClass", "")).strip()
         if not target_class:
             continue
-        shape_name = target_class.split(":", 1)[-1] + "Shape"
-        lines.append(f"seocho:{shape_name} a sh:NodeShape ;")
+        label = target_class.removeprefix("seocho:")
+        # ontology_to_ttl uses same_as verbatim, including IRIs like
+        # schema:Organization. Keep both types on one native shape.
+        iri = ontology.nodes[label].same_as
+        if iri and iri != seocho_ns + label:
+            if not isinstance(iri, str) or not _CLASS_IRI.fullmatch(iri):
+                raise ValueError(f"Invalid same_as IRI for class {label!r}")
+            target_class += f", <{iri}>"
+        lines.append(f"seocho:{label}Shape a sh:NodeShape ;")
         lines.append(f"  sh:targetClass {target_class} ;")
         properties = [
             prop

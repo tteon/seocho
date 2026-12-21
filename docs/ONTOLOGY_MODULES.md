@@ -117,3 +117,22 @@ record module selection. Rebuild from the original inputs to change selections.
 - Staged extraction uses the declared identity tuple for uniqueness. If your
   existing database has a constraint on just one member, review that
   constraint separately. Loading a new schema never drops it.
+
+## Check a reading against the selected classes
+
+Build a fresh bundle after adding an external class. Both a local
+`seocho:Sensor` and a `sosa:Sensor` must carry the required `seocho:id`.
+The SHACL export targets both class IRIs on one shape. Each property still
+uses its declared SEOCHO path. A sensor typed with both IRIs produces one
+violation when its ID is missing.
+
+```bash
+uv run seocho ontology bundle build --schema plant.yaml --output plant-v1 --json
+echo '<urn:probe> a <http://www.w3.org/ns/sosa/Sensor> .' > missing-id.ttl
+uv run seocho ontology rdf-governance --bundle plant-v1 --data missing-id.ttl --json
+```
+
+The last command should reject the reading. Previously generated bundles
+retain their original shapes and hashes. Rebuild in a new directory and
+revalidate before using the new bundle. A conforming result on an unrelated
+RDF type alone tells you nothing about sensor coverage.

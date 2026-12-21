@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
@@ -273,3 +274,118 @@ class OntologyTools:
                 definition=result.definition,
             ),
         )
+
+    def catalog(
+        self,
+        *,
+        database_id: str,
+        path: str | Path | None = None,
+        base_url: str | None = None,
+        api_key: str | None = None,
+        allow_external: bool = False,
+        term: str | None = None,
+        expected_digest: str | None = None,
+        offset: int = 0,
+    ) -> OntologyResult:
+        """Discover names or one term's adjacent metadata. Never approve a join.
+
+        The host supplies either a native YAML file or a trusted endpoint and key.
+        Online export requires explicit consent to possible source contact.
+        Pin the projection digest before requesting a subsequent page.
+        """
+        from ..connectors.auto_ontology import CatalogError, fetch_catalog, load_catalog
+
+        if (base_url is None) == (path is None) or (
+            path is not None and api_key is not None
+        ):
+            return self._error(
+                "catalog",
+                "invalid_source",
+                "Choose either a native export file or a trusted server.",
+            )
+        if base_url is not None and allow_external is not True:
+            return self._error(
+                "catalog",
+                "external_access_disabled",
+                "Use a local export or have the operator allow external source access.",
+            )
+        if (
+            type(offset) is not int
+            or offset < 0
+            or (offset and not expected_digest)
+            or (
+                expected_digest is not None
+                and (
+                    not isinstance(expected_digest, str)
+                    or not re.fullmatch("[0-9a-f]{64}", expected_digest)
+                )
+            )
+            or (term is not None and (not isinstance(term, str) or not term.strip()))
+        ):
+            return self._error(
+                "catalog",
+                "invalid_selection",
+                "Use a nonempty term and pin the digest for later pages.",
+            )
+        try:
+            catalog = (
+                load_catalog(path, database_id=database_id)
+                if path is not None
+                else fetch_catalog(
+                    base_url or "", database_id=database_id, api_key=api_key or ""
+                )
+            )
+        except CatalogError as exc:
+            return self._error(
+                "catalog",
+                exc.code,
+                exc.hint,
+                retryable=exc.code == "export_unavailable",
+            )
+        if expected_digest is not None and expected_digest != catalog.digest:
+            return self._error(
+                "catalog",
+                "catalog_changed",
+                "Discard prior pages and review a fresh first page before proceeding.",
+            )
+        view = catalog.to_dict()
+        categories = ("terms", "joins", "foreign_keys", "semantic_fks")
+        data: dict[str, Any] = dict(
+            database_id=database_id,
+            catalog_sha256=catalog.digest,
+            counts={key: len(view[key]) for key in categories},
+            evidence="discovery_only",
+        )
+        if term is None:
+            rows = [row["name"] for row in view["terms"]]
+            field = "terms"
+        else:
+            match = next((row for row in view["terms"] if row["name"] == term), None)
+            if match is None:
+                return self._error(
+                    "catalog",
+                    "term_not_found",
+                    "List terms first and retry with the exact name.",
+                )
+            table = match["table"]
+            data["term"] = match
+            field = "relationships"
+            rows = [
+                dict(kind=key, **row)
+                for key in categories[1:]
+                for row in view[key]
+                if any(
+                    row[side] == table or row[side].startswith(table + ".")
+                    for side in ("source", "target")
+                )
+            ]
+        data[field] = rows[offset : offset + 20]
+        data["next_offset"] = offset + 20 if len(rows) > offset + 20 else None
+        result = OntologyResult("catalog", self.workspace_id, data)
+        if len(result.to_json()) > 32 * 1024:
+            return self._error(
+                "catalog",
+                "evidence_too_large",
+                "Inspect this wide term in the host catalog SDK.",
+            )
+        return result

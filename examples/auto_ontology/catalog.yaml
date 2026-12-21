@@ -1,0 +1,36 @@
+data_layer:
+  databases:
+    - id: workshop
+      schemas:
+        - id: main
+          name: public
+          database_name: workshop
+          tables:
+            - id: sensor
+              name: sensors
+              pk: [id]
+              columns:
+                - {id: sensor_pk, name: id}
+            - id: sample
+              name: samples
+              columns:
+                - {id: sample_sensor, name: sensor_id}
+  foreign_keys:
+    - {source_column_id: sample_sensor, target_column_id: sensor_pk}
+  joins:
+    - source_table_id: sample
+      target_table_id: sensor
+      join_columns: [{source: sensor_id, target: id}]
+semantic_layer:
+  terms:
+    - id: instrument
+      name: Sensor
+      represents: [sensor]
+      columns_attributes:
+        - {id: identifier, name: Identifier, column_id: sensor_pk}
+  semantic_fks:
+    - column_id: sample_sensor
+      column_attribute_id: identifier
+      use_in_join_paths: false
+      join_verified: true
+      method: declared

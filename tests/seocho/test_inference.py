@@ -1,5 +1,6 @@
 """Reviewed functional paths, independent of any language model or graph service."""
 
+import os
 import sqlite3
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -343,3 +344,66 @@ def test_oversized_or_null_proofs_never_return_a_partial_answer(host: Host) -> N
     """)
     assert host.plugin.evaluate(request()) is None
     assert host.plugin.evaluate(request("shipping_zone")) is None
+
+
+ROUTES = Program(
+    "Route",
+    {"Route": Entity("Route", "Id", "CHAR"), "Depot": Entity("Depot", "Id", "CHAR")},
+    {
+        "origin": Edge("Route", "Origin", "Depot", "Id"),
+        "arrival": Edge("Route", "Destination", "Depot", "Id"),
+    },
+    {},
+)
+
+
+def test_graph_padded_char_identities_are_canonical_only_for_char() -> None:
+    facts = [("A  ", "origin", "X "), ("A", "arrival", "X")]
+    result = audit_paths(
+        ROUTES, facts, entity="A", observed="origin", proposed="arrival"
+    )
+    assert result.status == "agreement"
+    assert result.observed == (("A", "origin", "X"),)
+    assert find_alternatives(ROUTES, facts, entity="A", observed="origin") == (
+        (("A", "arrival", "X"),),
+    )
+    text_routes = replace(
+        ROUTES,
+        entities={t: replace(e, kind="TEXT") for t, e in ROUTES.entities.items()},
+    )
+    assert (
+        audit_paths(
+            text_routes, facts, entity="A", observed="origin", proposed="arrival"
+        ).status
+        == "unknown"
+    )
+    for invalid in ("   ", " X", "X\t "):
+        with pytest.raises(ValueError):
+            find_alternatives(
+                ROUTES, [("A", "arrival", invalid)], entity="A", observed="origin"
+            )
+
+
+@pytest.mark.skipif(
+    not os.getenv("SEOCHO_SEMANTIC_TEST_DSN"), reason="isolated PG fixture only"
+)
+def test_pg_char_inference_round_trip() -> None:
+    import psycopg
+
+    @contextmanager
+    def snapshot(req: MetricRequest) -> Iterator[tuple[psycopg.Connection, Program]]:
+        with psycopg.connect(os.environ["SEOCHO_SEMANTIC_TEST_DSN"]) as db:
+            db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+            yield db, ROUTES
+
+    metric = ROUTES.resolve("origin").metric
+    route = Binding("origin", "source", ("origin {entity}",), metric)
+    plugin = InferenceMetric(
+        "ws", "deliveries", "rows", "pin", (route,), allow, snapshot
+    )
+    req = MetricRequest(SCOPE, metric, "origin", "source", "A", "pin", "1")
+    result = plugin.evaluate(req)
+    assert result and result.value == "Depot/X"
+    assert result.evidence == "Route/A > origin > Depot/X"
+    assert plugin.current(req, result)
+    assert plugin.evaluate(replace(req, entity="A  ")) is None

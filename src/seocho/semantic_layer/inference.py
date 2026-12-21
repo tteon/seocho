@@ -38,6 +38,14 @@ class Entity:
     key: str
     kind: Kind
 
+    def identity(self, value: Value) -> Value:
+        """Map stored CHAR padding to the unpadded agent identity at every hop."""
+        if self.kind != "CHAR":
+            return value
+        if not isinstance(value, str):
+            raise Clarify("expected a character identity")
+        return text(value.rstrip(" "))
+
 
 @dataclass(frozen=True)
 class Step:
@@ -168,9 +176,12 @@ def _lookup(
     if not rows:
         return None
     (row,) = rows
-    if row[0] != key:
+    if path.root.identity(row[0]) != key:
         raise Clarify("noncanonical anchor")
-    values = row[1:]
+    values = tuple(
+        step.target.identity(value)
+        for step, value in zip(path.steps, row[1:], strict=True)
+    )
 
     def node(entity: Entity, value: Value) -> str:
         return f"{quote(entity.label, safe='')}/{quote(str(value), safe='')}"

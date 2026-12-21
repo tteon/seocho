@@ -21,6 +21,11 @@ approval through `Handoff`. In `seocho.semantic_layer.semantic_reports`,
 or `None`. Pass model arguments only to `invoke`. A well-formed request
 without independent host confirmation returns `confirmation_required`
 without opening a data snapshot. Only the host can use `query` directly.
+
+For functional inference, pass an unpadded entity identifier. SQL proofs and
+offline path audits drop trailing ASCII spaces from stored PostgreSQL `CHAR`
+identities at each hop. `TEXT` identities retain their exact values. Blank
+or otherwise noncanonical `CHAR` identities cannot be used as evidence.
 Keep the instance, plan, output allowlist and receipt private.
 See the [delivery fixture](../examples/auto_ontology/README.md#offer-a-semantic-report)
 and [decision](decisions/ADR-0252-semantic-reports.md).

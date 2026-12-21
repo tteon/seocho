@@ -345,8 +345,19 @@ def test_pg_snapshot() -> None:
 
     with psycopg.connect(os.environ["SEOCHO_SEMANTIC_TEST_DSN"]) as db:
         db.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        tool = pg_tool(db)
+        tool = with_terms(pg_tool(db))
         assert tool.schema()
+        for period in ("june", "july"):
+            for scope in (READER, SECOND):
+                hint = replace(tool, scope=scope).suggest_role(
+                    metric=METRIC, period=period, term="arrival area"
+                )
+                assert hint == {
+                    "status": "confirmation_required",
+                    "arguments": dict(
+                        metric=METRIC, dimension="destination_region", period=period
+                    ),
+                }
         for role, expected in zip(
             ROLES, ([["East", 4], ["West", 1]], [["East", 1], ["West", 4]]), strict=True
         ):
@@ -502,3 +513,152 @@ def test_unmatched_role_cannot_disappear_behind_filter(unknown: int | None) -> N
             _execute(db, bound)
     finally:
         db.close()
+
+
+def with_terms(tool: SemanticReports) -> SemanticReports:
+    from seocho.semantic_layer.semantic_reports import RoleTerms
+
+    reports = tuple(
+        replace(
+            report,
+            role_terms=RoleTerms((role,), (alias, "region")),
+        )
+        for report in tool.reports
+        for role, alias in zip(ROLES, ("origin area", "arrival area"), strict=True)
+        if report.labels()[1] == role + "_region"
+    )
+    return replace(tool, reports=reports)
+
+
+def test_role_suggestion_uses_the_readers_own_review(tool: SemanticReports) -> None:
+    first = with_terms(tool)
+    second = replace(first, scope=SECOND)
+    for reader in (first, second):
+        for term, dimension in (
+            ("ORIGIN area", "pickup_region"),
+            ("arrival area", "destination_region"),
+        ):
+            suggestion = reader.suggest_role(metric=METRIC, period="june", term=term)
+            args = dict(metric=METRIC, dimension=dimension, period="june")
+            assert suggestion == dict(status="confirmation_required", arguments=args)
+            assert reader.invoke(json.dumps(args)) == {
+                "status": "confirmation_required"
+            }
+    assert first.router.memory
+    first.router.memory.withdraw(CHECKER, first.reports[0].key)
+    assert (
+        second.suggest_role(metric=METRIC, period="june", term="origin area") == DENIED
+    )
+    assert second.suggest_role(metric=METRIC, period="june", term="region") == {
+        "status": "clarification_required"
+    }
+
+
+def test_role_terms_never_guess_a_path_or_execute_on_a_guess(
+    tool: SemanticReports,
+) -> None:
+    def forbidden(scope: Scope) -> Any:
+        pytest.fail("no access on ambiguous or unknown input")
+
+    reader = replace(with_terms(tool), snapshot=forbidden)
+    request = dict(metric=METRIC, period="june")
+    for term in ("region", "area", "not origin area", "origin area or arrival area"):
+        assert reader.suggest_role(**request, term=term) == {
+            "status": "clarification_required"
+        }
+    assert reader.suggest_role(**request, term="x" * 257) == DENIED
+    assert reader.suggest_role(metric=METRIC, period="july", term="arrival area") == {
+        "status": "clarification_required"
+    }
+    assert (
+        reader.invoke(
+            json.dumps(dict(**request, dimension="pickup_region")),
+            confirmed=reader.reports[1],
+        )
+        == DENIED
+    )
+
+
+def test_role_terms_reject_substitution_and_recheck_policy(
+    tool: SemanticReports,
+) -> None:
+    reader = with_terms(tool)
+    a, b = reader.reports
+    request = dict(metric=METRIC, period="june", term="origin area")
+    assert a.role_terms
+    for altered in (
+        replace(reader, scope=replace(SECOND, workspace_id="elsewhere")),
+        replace(reader, required_filters=("period", "tenant")),
+        replace(
+            reader,
+            reports=(
+                replace(a, role_terms=replace(a.role_terms, path=("destination",))),
+                b,
+            ),
+        ),
+        replace(reader, reports=(replace(a, key=b.key), b)),
+        replace(
+            reader,
+            router=replace(
+                reader.router, policy=lambda s: Access("v2", policy(s).sources)
+            ),
+        ),
+    ):
+        assert altered.suggest_role(**request) == DENIED
+
+
+@pytest.mark.parametrize(
+    "path,aliases",
+    [
+        ((), ("from",)),
+        (("pickup",), ()),
+        (("pickup",), ("",)),
+        (("pickup",), ("origin",) * 33),
+        (("pickup",) * 9, ("origin",)),
+    ],
+)
+def test_bound_private_role_terms(
+    path: tuple[str, ...], aliases: tuple[str, ...]
+) -> None:
+    from seocho.semantic_layer.semantic_reports import RoleTerms
+
+    with pytest.raises((ValueError, Clarify)):
+        RoleTerms(path, aliases)
+
+
+def test_suggestion_is_not_transferable_consent(tool: SemanticReports) -> None:
+    reader = with_terms(tool)
+    hint = reader.suggest_role(metric=METRIC, period="june", term="arrival area")
+    assert hint["status"] == "confirmation_required"
+    args = json.dumps(hint["arguments"])
+    assert "arrival area" not in json.dumps(reader.schema())
+    second = replace(reader, scope=SECOND)
+    assert second.invoke(args) == {"status": "confirmation_required"}
+    assert second.invoke(args, confirmed=second.reports[0]) == DENIED
+    assert second.invoke(args, confirmed=second.reports[1])["rows"] == [
+        ["East", 1],
+        ["West", 4],
+    ]
+    assert reader.router.memory
+    reader.router.memory.withdraw(CHECKER, reader.reports[1].key)
+    assert second.invoke(args, confirmed=second.reports[1]) == DENIED
+
+
+def test_casefold_collision_across_paths_never_uses_menu_order(
+    tool: SemanticReports,
+) -> None:
+    from seocho.semantic_layer.semantic_reports import RoleTerms
+
+    pickup, destination = tool.reports
+    choices = (
+        replace(pickup, role_terms=RoleTerms(("pickup",), ("Straße",))),
+        replace(destination, role_terms=RoleTerms(("destination",), ("STRASSE",))),
+    )
+    for menu in (choices, choices[::-1]):
+        assert replace(tool, reports=menu).suggest_role(
+            metric=METRIC, period="june", term="strasse"
+        ) == {"status": "clarification_required"}
+    stale = replace(pickup, role_terms=RoleTerms(("hub", "pickup"), ("area",)))
+    reader = replace(tool, reports=(stale,))
+    assert reader.suggest_role(metric=METRIC, period="june", term="area") == DENIED
+    assert reader.schema() is None

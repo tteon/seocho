@@ -1,4 +1,4 @@
-"""A closed aggregate tool. Only schema() and query()/invoke() outputs are public."""
+"""A closed aggregate tool. Only schema, suggestion and query/invoke outputs are public."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from seocho.memory.agent import Scope
+from seocho.memory.agent.types import text
 
 from .role_sql import Clarify
 from .sql_router import Budget, Confirmed, Preview, Router
@@ -27,6 +28,25 @@ def _unique(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
 
 
 @dataclass(frozen=True, repr=False)
+class RoleTerms:
+    """Private host vocabulary for a single reviewed dimension path."""
+
+    path: tuple[str, ...]
+    aliases: tuple[str, ...]
+
+    def __post_init__(self) -> None:
+        if (
+            type(self.path) is not tuple
+            or not 1 <= len(self.path) <= 8
+            or type(self.aliases) is not tuple
+            or not 1 <= len(self.aliases) <= 32
+        ):
+            raise Clarify("invalid role vocabulary")
+        for value in (*self.path, *self.aliases):
+            text(value)
+
+
+@dataclass(frozen=True, repr=False)
 class ApprovedReport:
     """Private host allowlist. Keep semantic labels tied to the signed-off plan."""
 
@@ -34,8 +54,11 @@ class ApprovedReport:
     plan: Plan
     output: Output
     values: frozenset[str]
+    role_terms: RoleTerms | None = None
 
     def labels(self) -> tuple[str, str, str]:
+        if self.role_terms is not None and type(self.role_terms) is not RoleTerms:
+            raise Clarify("invalid role vocabulary")
         period = dict(self.plan.filters).get("period")
         if len(self.plan.fields) != 1 or not isinstance(period, str) or not self.values:
             raise Clarify("one reviewed dimension and a fixed period required")
@@ -74,7 +97,39 @@ class SemanticReports:
         )
         if preview.plan != report.plan:
             raise Clarify("report definition changed")
+        if report.role_terms and preview.field_roles != (report.role_terms.path,):
+            raise Clarify("role path changed")
         return preview
+
+    def suggest_role(self, *, metric: str, period: str, term: str) -> dict[str, Any]:
+        """Suggest public arguments from an exact business term. Never confirm a role.
+
+        Resolve collisions before reading memory so a withdrawal cannot select
+        another path. The host still confirms the complete current request.
+        """
+        try:
+            target = text(term).casefold()
+            requested = (text(metric), text(period))
+            matches = [
+                (labels, report)
+                for labels, report in self._menu().items()
+                if (labels[0], labels[2]) == requested
+                and report.role_terms
+                and any(
+                    target == alias.casefold() for alias in report.role_terms.aliases
+                )
+            ]
+            if len(matches) != 1:
+                return {"status": "clarification_required"}
+            labels, report = matches[0]
+            with self.snapshot(self.scope) as (db, data):
+                self._preview(db, data, report)
+            return {
+                "status": "confirmation_required",
+                "arguments": dict(zip(_NAMES, labels, strict=True)),
+            }
+        except Exception:
+            return {"error": _DENIED}
 
     def schema(self) -> dict[str, Any] | None:
         """Advertise only a complete, currently authorized menu, or no tool."""

@@ -89,7 +89,7 @@ See [engine selection](https://github.com/tteon/seocho/blob/main/docs/decisions/
 
 ## Answer preferences
 
-The default local engine passes [`query_context`](SDK_CONTRACT.md#query-context-for-local-answers)
+The default local engine passes [`query_context`](https://github.com/tteon/seocho/blob/main/docs/SDK_CONTRACT.md#query-context-for-local-answers)
 to the model only in the final user message of an existing `answer_synthesis`
 call. The planner, Cypher builder, graph reads, repair and fallback
 decisions use the original question. A reader's role cannot select a
@@ -100,7 +100,7 @@ If observation lookup falls through to the normal pipeline, the usual
 synthesis rules apply. The SDK skips preferences when a terse output
 directive is active, the drift policy marks the result as blocked, or
 neither graph values nor vector or chunk text provide any content.
-See [ADR-0224](decisions/ADR-0224-query-context-synthesis-only.md).
+See [ADR-0224](https://github.com/tteon/seocho/blob/main/docs/decisions/ADR-0224-query-context-synthesis-only.md).
 
 ## End-To-End Data Flow
 

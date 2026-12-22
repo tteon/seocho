@@ -158,6 +158,7 @@ uv run pytest \
   tests/seocho/test_embedding_grounding.py \
   tests/seocho/test_ontology_grounding.py \
   tests/seocho/test_agent_memory_example.py \
+  tests/seocho/test_postgres_memory_repository.py \
   tests/seocho/test_ontology_agent.py \
   tests/seocho/test_interactive_sql.py \
   tests/seocho/test_ossie_import.py \

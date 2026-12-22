@@ -1,3 +1,4 @@
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -273,7 +274,40 @@ def test_projection_acknowledgement_persists_fencing_token() -> None:
 
     assert cursor.executed[-1][1] == ("ws-1", "neo4j", 7, 9)
     assert "RETURNING fencing_token" in cursor.executed[-1][0]
+    assert cursor.executed[0][1] == ("ws-1", 7, 0)
     assert connection.exit_exception is None
+
+
+def test_empty_projection_batch_is_rejected_before_connecting() -> None:
+    repository = PostgreSQLMemoryRepository(lambda: pytest.fail("unexpected connection"))
+    with pytest.raises(ValueError, match="non-empty"):
+        repository.acknowledge_projection(
+            workspace_id="ws-1", projection="neo4j", applied_sequence=1, entries=()
+        )
+
+
+def test_projection_acknowledges_only_supplied_sequence_ordinal_pairs() -> None:
+    cursor = FakeCursor([(9,)])
+    repository = PostgreSQLMemoryRepository(lambda: FakeConnection(cursor))
+    entries = tuple(
+        SimpleNamespace(sequence=seq, ordinal=ordinal)
+        for seq, ordinal in [(7, 1), (7, 3), (2**33, 0)]
+    )
+
+    repository.acknowledge_projection(
+        workspace_id="ws-1",
+        projection="neo4j",
+        applied_sequence=2**33,
+        entries=entries,
+        fencing_token=9,
+    )
+
+    update, watermark = cursor.executed
+    assert "unnest(" in update[0]
+    assert "ORDER BY o.sequence, o.ordinal FOR UPDATE OF o" in update[0]
+    assert "projected_at IS NULL" in update[0]
+    assert update[1] == ([7, 7, 2**33], [1, 3, 0], "ws-1")
+    assert watermark[1] == ("ws-1", "neo4j", 2**33, 9)
 
 
 def test_stale_projection_acknowledgement_rolls_back_outbox_updates() -> None:

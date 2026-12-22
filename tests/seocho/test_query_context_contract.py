@@ -199,6 +199,23 @@ async def test_interleaved_responses_keep_their_own_provenance_and_preferences(
             assert sum(CONTEXT["role"] in str(call) for call in base.llm.calls) == 1
 
 
+def test_local_plan_keeps_its_answer_during_a_contextual_ask(monkeypatch: pytest.MonkeyPatch) -> None:
+    with closing(local_client()) as client:
+        ask_result = client._engine.ask_result
+
+        def interleave(question: str, **kwargs: Any) -> Any:
+            result = ask_result(question, **kwargs)
+            if kwargs["database"] == "reports":
+                client.ask(EXPLAIN, database="other", query_context=CONTEXT)
+            return result
+
+        monkeypatch.setattr(client._engine, "ask_result", interleave)
+        plan = client.execute({"query": SCALAR, "targets": [{"graph_id": "reports"}]})
+        assert plan.answer_envelope["answer"] == plan.response
+        assert plan.answer_envelope["answer_source"] == "deterministic"
+        assert client.last_query_metadata["database"] == "other"
+
+
 def test_computed_answer_is_not_rewritten() -> None:
     with closing(local_client()) as client:
         compare_requests(client, SCALAR, included=False)

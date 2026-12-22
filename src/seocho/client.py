@@ -142,6 +142,7 @@ from .runtime_contract import (
     serialize_entity_overrides,
 )
 if TYPE_CHECKING:
+    from .local_engine import _LocalAnswer
     from .memory.agent import EvidenceQuery, FactInput, OntologyAgent
     from .client_async import AsyncSeocho as AsyncSeocho
     from .session import Session
@@ -1289,9 +1290,12 @@ class Seocho:
             from .query.answer_context import normalize_query_context
 
             context_json = normalize_query_context(query_context)
-            if context_json and (evidence is not None or not self._local_mode or engine != "deterministic"):
+            if context_json and (
+                evidence is not None or not self._local_mode or engine != "deterministic"
+            ):
                 raise ValueError(
-                    "query_context requires a local deterministic query without evidence="
+                    "query_context is supported only for local deterministic queries "
+                    "without an evidence argument"
                 )
         if evidence is not None:
             if (
@@ -1327,13 +1331,12 @@ class Seocho:
         )
         if self._local_mode:
             db = database or (databases[0] if databases and len(databases) > 0 else self.default_database)
-            result = self._engine.ask_result(
+            result = self._ask_local(
                 message,
                 database=db,
                 reasoning_mode=reasoning_mode,
                 repair_budget=repair_budget,
                 query_mode=normalized_query_mode,
-                ontology_override=self._ontology_registry.get(db),
                 engine=engine,
                 context_json=context_json,
             )
@@ -3032,6 +3035,29 @@ class Seocho:
         )
         return self._resolve_execution_plan(plan).targets
 
+    def _ask_local(
+        self,
+        message: str,
+        *,
+        database: str,
+        query_mode: str,
+        reasoning_mode: bool = False,
+        repair_budget: int = 0,
+        engine: str = "deterministic",
+        context_json: str | None = None,
+    ) -> _LocalAnswer:
+        """Share local dispatch across the SDK's two response formats."""
+        return self._engine.ask_result(
+            message,
+            database=database,
+            ontology_override=self._ontology_registry.get(database),
+            reasoning_mode=reasoning_mode,
+            repair_budget=repair_budget,
+            query_mode=query_mode,
+            engine=engine,
+            context_json=context_json,
+        )
+
     def _execute_local_plan(self, plan: ExecutionPlan) -> ExecutionResult:
         style = plan.reasoning.normalized_style()
         if style != "direct":
@@ -3041,17 +3067,16 @@ class Seocho:
             )
         databases = plan.databases or ([plan.graph_ids[0]] if plan.graph_ids else [])
         database = databases[0] if databases else "neo4j"
-        response = self.ask(
+        result = self._ask_local(
             plan.query,
             database=database,
-            user_id=plan.user_id,
-            query_mode=plan.reasoning.query_mode,
+            query_mode=_resolve_semantic_query_mode(query_mode=plan.reasoning.query_mode, cot_mode=False),
         )
-        metadata = getattr(self._engine, "_last_query_metadata", {}) if self._engine is not None else {}
+        metadata = result.metadata
         return ExecutionResult(
             requested_style="direct",
             runtime_mode="semantic",
-            response=response,
+            response=result.text,
             resolved_targets=plan.targets,
             graph_ids=plan.graph_ids,
             databases=[database] if database else [],

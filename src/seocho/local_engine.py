@@ -6,7 +6,7 @@ import logging
 import os
 from contextlib import contextmanager
 from contextvars import ContextVar
-from typing import Any, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Dict, Iterator, List, NamedTuple, Optional, Sequence
 
 from .curation_design import load_curation_design_spec
 from .graph_projector import GraphProjector
@@ -20,11 +20,13 @@ from .qualification import (
     QualificationRunResult,
 )
 from .qualification_store import QualificationStore
+from .query.answer_context import has_record_content
 from .query.answering import QueryAnswerSynthesizer
 from .query.contracts import QueryPlan
 from .query.executor import GraphQueryExecutor
 from .query.planner import DeterministicQueryPlanner
 from .query.run_metadata import build_local_query_metadata
+from .query.strategy import QueryStrategy
 from .runtime_contract import DEFAULT_QUERY_MODE, normalize_query_mode
 from .store.llm import complete_with_task_hints
 
@@ -42,6 +44,14 @@ def active_run_context() -> Any:
     context, or None. Concurrency-safe (unlike the post-hoc
     `_LocalEngine.last_run_context()`)."""
     return _ACTIVE_RUN_CONTEXT.get()
+
+
+class _LocalAnswer(NamedTuple):
+    """Keep each answer paired with the metadata from its own request."""
+
+    text: str
+    metadata: Dict[str, Any]
+    query_context_in_prompt: bool = False
 
 
 class _LocalEngine:
@@ -71,7 +81,7 @@ class _LocalEngine:
         from .index.ingestion_facade import IngestRequest, IngestionFacade
         from .indexing import IndexingPipeline
         from .ontology import Ontology
-        from .prompt_strategy import ExtractionStrategy, QueryStrategy
+        from .prompt_strategy import ExtractionStrategy
 
         self.ontology: Ontology = ontology
         self.graph_store = graph_store
@@ -140,9 +150,7 @@ class _LocalEngine:
         self._indexing._max_retries = self.agent_config.extraction_max_retries
         self._ingestion = IngestionFacade(self._indexing, publisher=self._events)
 
-        # Pre-build strategies (for extract-only and query).
         self._extraction = ExtractionStrategy(ontology, extraction_prompt=extraction_prompt)
-        self._query = QueryStrategy(ontology)
 
     def _resolve_qualification_store(
         self,
@@ -556,7 +564,10 @@ class _LocalEngine:
 
         return result
 
-    def ask(
+    def ask(self, question: str, **kwargs: Any) -> str:
+        return self.ask_result(question, **kwargs).text
+
+    def ask_result(
         self,
         question: str,
         *,
@@ -566,7 +577,8 @@ class _LocalEngine:
         query_mode: str = DEFAULT_QUERY_MODE,
         ontology_override: Optional[Any] = None,
         engine: str = "deterministic",
-    ) -> str:
+        context_json: Optional[str] = None,
+    ) -> _LocalAnswer:
         """Ontology-aware query: generate Cypher -> execute -> synthesize answer.
 
         ``engine`` selects the runtime (orthogonal to ``query_mode``, which is
@@ -581,11 +593,6 @@ class _LocalEngine:
             workspace_id=self.workspace_id,
             profile=self.ontology_profile,
         )
-        if ontology_override is not None:
-            from .prompt_strategy import QueryStrategy
-
-            self._query = QueryStrategy(active_ontology)
-
         if reasoning_mode is None:
             reasoning_mode = self.agent_config.reasoning_mode
         if repair_budget is None:
@@ -640,16 +647,15 @@ class _LocalEngine:
                 self._last_semantic_hint = sr.hint
                 self._log_semantic_route(question, sr)
                 if sr.answer is not None or sr.route == "CLARIFY":
-                    self._last_query_metadata = {
+                    metadata = {
                         "answer_source": "observation" if sr.answer is not None else "clarification",
                         "query_mode": query_mode,
                         "row_count": len(sr.rows),
                         "semantic_context": {"route": sr.route, "ontology_id": sr.hint.ontology_id},
                     }
-                if sr.answer is not None:                       # STRUCTURED hit
-                    return sr.answer
-                if sr.route == "CLARIFY":                       # offer a clarification
-                    return clarification_message(sr.hint)
+                    text = sr.answer if sr.answer is not None else clarification_message(sr.hint)
+                    self._last_query_metadata = metadata
+                    return _LocalAnswer(text, metadata)
                 # NARRATIVE / FAIL: fall through to the existing lane below
             except Exception as exc:  # never let the new lane break ask()
                 logger.warning("Semantic-layer lane skipped: %s", exc)
@@ -697,31 +703,33 @@ class _LocalEngine:
             # context) — NEVER on a shared instance attribute, so concurrent
             # multi-tenant asks() cannot clobber each other (B7).
             token = _ACTIVE_RUN_CONTEXT.set(pinned_context)
+            ctx = pinned_context
             try:
                 if str(engine) == "structured":
-                    return self._run_structured_pipeline(
+                    result = self._run_structured_pipeline(
                         question,
                         database=database,
                         active_ontology=active_ontology,
                         run_context=pinned_context,
                     )
-                return self._run_query_pipeline(
-                    question,
-                    database=database,
-                    reasoning_mode=reasoning_mode,
-                    repair_budget=repair_budget,
-                    query_mode=query_mode,
-                    active_ontology=active_ontology,
-                    ontology_context=ontology_context,
-                )
-            finally:
-                # Fold the drift outcome the pipeline computed into the LOCAL
-                # request context (not a shared attr), then publish it as the
-                # last request's context (post-hoc convenience only).
-                ctx = pinned_context
-                mismatch = (self._last_query_metadata or {}).get("ontology_context_mismatch")
+                else:
+                    result = self._run_query_pipeline(
+                        question,
+                        database=database,
+                        reasoning_mode=reasoning_mode,
+                        repair_budget=repair_budget,
+                        query_mode=query_mode,
+                        active_ontology=active_ontology,
+                        ontology_context=ontology_context,
+                        context_json=context_json,
+                    )
+                mismatch = result.metadata.get("ontology_context_mismatch")
                 if mismatch:
                     ctx = ctx.with_mismatch(mismatch)
+                # Only post-hoc observers use the shared last-query snapshot.
+                self._last_query_metadata = result.metadata
+                return result
+            finally:
                 _ACTIVE_RUN_CONTEXT.reset(token)
                 self._last_run_context = ctx
 
@@ -760,7 +768,7 @@ class _LocalEngine:
                     workspace_scoped=self._structured_arm.workspace_enforce)
         synth = self._structured_synthesizer
         if synth is None:
-            answerer = QueryAnswerSynthesizer(query_strategy=self._query, llm=self.llm)
+            answerer = QueryAnswerSynthesizer(query_strategy=QueryStrategy(active_ontology), llm=self.llm)
 
             def synth(question: str, rows: List[Dict[str, Any]]) -> str:  # noqa: E306
                 return answerer.synthesize(question, rows)
@@ -768,7 +776,7 @@ class _LocalEngine:
 
     def _run_structured_pipeline(
         self, question: str, *, database: str, active_ontology: Any, run_context: Any
-    ) -> str:
+    ) -> _LocalAnswer:
         """Organ-flagged structured path (ADR-0205): resolve schema -> retrieve ->
         guardrail -> governed execute -> synthesize, over the per-request run
         context. A per-request GuardrailLedger keeps the before/after governance
@@ -807,7 +815,7 @@ class _LocalEngine:
         else:
             answer_source = "structured"
 
-        self._last_query_metadata = {
+        metadata = {
             "schema_version": "local_query_metadata.v1",
             "workspace_id": self.workspace_id,
             "database": database,
@@ -820,7 +828,7 @@ class _LocalEngine:
             "cypher": result.cypher,
             "result_count": len(result.rows),
         }
-        return result.answer
+        return _LocalAnswer(result.answer, metadata)
 
     @contextmanager
     def _traced_stage(
@@ -897,7 +905,8 @@ class _LocalEngine:
         query_mode: str,
         active_ontology: Any,
         ontology_context: Any,
-    ) -> str:
+        context_json: Optional[str] = None,
+    ) -> _LocalAnswer:
         """Retrieval pipeline body for ask(), wrapped by the rag.ask span."""
         timer = StageTimer()
         agent_design_pattern = str(self.agent_config.extra.get("agent_design_pattern", "") or "")
@@ -906,7 +915,6 @@ class _LocalEngine:
 
         with self._traced_stage(timer, "schema"):
             schema_info = self._get_schema_info(database)
-        self._query.schema_info = schema_info
         planner = DeterministicQueryPlanner(
             ontology=active_ontology,
             llm=self.llm,
@@ -915,7 +923,7 @@ class _LocalEngine:
         executor = GraphQueryExecutor(graph_store=self.graph_store, database=database,
                                       workspace_id=self.workspace_id)
         answer_synthesizer = QueryAnswerSynthesizer(
-            query_strategy=self._query,
+            query_strategy=QueryStrategy(active_ontology, schema_info=schema_info),
             llm=self.llm,
         )
 
@@ -927,7 +935,7 @@ class _LocalEngine:
             )
         if error:
             timer.mark_total()
-            self._last_query_metadata = build_local_query_metadata(
+            metadata = build_local_query_metadata(
                 workspace_id=self.workspace_id,
                 agent_design_pattern=agent_design_pattern,
                 question=question,
@@ -948,7 +956,7 @@ class _LocalEngine:
                 error=error,
                 answer_source="plan_error",
             )
-            return error
+            return _LocalAnswer(error, metadata)
 
         with self._traced_stage(timer, "execute", "rag.execute"):
             records, exec_error = self._execute_cypher(
@@ -985,7 +993,7 @@ class _LocalEngine:
                         self._last_multi_plan = mp
         if exec_error:
             timer.mark_total()
-            self._last_query_metadata = build_local_query_metadata(
+            metadata = build_local_query_metadata(
                 workspace_id=self.workspace_id,
                 agent_design_pattern=agent_design_pattern,
                 question=question,
@@ -1006,7 +1014,7 @@ class _LocalEngine:
                 error=exec_error,
                 answer_source="execution_error",
             )
-            return exec_error
+            return _LocalAnswer(exec_error, metadata)
 
         if not records and intent_data.get("intent") in ("relationship_lookup", "entity_lookup"):
             with timer.stage("neighbor_fallback"):
@@ -1085,7 +1093,10 @@ class _LocalEngine:
                         params = repair_params
                         break
 
-        vector_context = ""
+        # Keep snippets separate from display labels so a blank hit cannot
+        # qualify as evidence just because its prompt line has a prefix.
+        snippets: List[str] = []
+        source = "Vector result"
         if not records and hasattr(self, "_vector_store") and self._vector_store is not None:
             with timer.stage("vector"):
                 try:
@@ -1093,7 +1104,7 @@ class _LocalEngine:
                     if hasattr(vs, "search"):
                         vresults = vs.search(question, limit=3)
                         if vresults:
-                            vector_context = "\n".join(f"[Vector result] {r.text[:300]}" for r in vresults)
+                            snippets = [r.text[:300] for r in vresults]
                 except Exception:
                     pass
         # Graph-native chunk fallback (answerability fix): structured Cypher
@@ -1103,11 +1114,11 @@ class _LocalEngine:
         # answerability diagnosis (2026-06-03) showed the facts live in
         # Chunk.text while structured retrieval misses 70% of the time.
         # Opt-in (SEOCHO_CHUNK_FALLBACK) pending its A/B.
-        if not records and not vector_context and self._chunk_fallback_enabled():
+        if not records and not snippets and self._chunk_fallback_enabled():
             with timer.stage("chunk_fallback"):
-                chunk_ctx = self._graph_chunk_fallback(question, database)
-                if chunk_ctx:
-                    vector_context = chunk_ctx
+                snippets = self._graph_chunk_fallback(question, database)
+                source = "Graph chunk"
+        vector_context = "\n".join(f"[{source}] {text}" for text in snippets)
 
         with self._traced_stage(timer, "ontology_context_check"):
             ontology_context_mismatch = self._query_ontology_context_mismatch(database, ontology_context)
@@ -1147,7 +1158,7 @@ class _LocalEngine:
             )
         if deterministic_answer:
             timer.mark_total()
-            self._last_query_metadata = build_local_query_metadata(
+            metadata = build_local_query_metadata(
                 workspace_id=self.workspace_id,
                 agent_design_pattern=agent_design_pattern,
                 question=question,
@@ -1170,6 +1181,7 @@ class _LocalEngine:
             )
             _query_elapsed = timer.to_dict().get("total_ms", 0.0) / 1000.0
             self._log_query_trace(
+                metadata=metadata,
                 question=question,
                 ontology=active_ontology,
                 cypher=cypher,
@@ -1177,7 +1189,7 @@ class _LocalEngine:
                 reasoning_attempts=len(attempts) if reasoning_mode and attempts else 0,
                 elapsed_seconds=_query_elapsed,
             )
-            return deterministic_answer
+            return _LocalAnswer(deterministic_answer, metadata)
 
         reasoning_trace = None
         if reasoning_mode and attempts:
@@ -1214,6 +1226,11 @@ class _LocalEngine:
 
             if answer_shape_enabled():
                 answer_shape = classify_answer_shape(question)
+            if context_json and (
+                ontology_context_mismatch.get("blocked")
+                or not (has_record_content(records) or any(text.strip() for text in snippets))
+            ):
+                context_json = None
             with start_span(
                 "rag.synthesize",
                 output_data={"result_count": len(records) if records else 0},
@@ -1226,13 +1243,14 @@ class _LocalEngine:
                     reasoning_trace=reasoning_trace,
                     vector_context=vector_context,
                     answer_shape=answer_shape,
+                    context_json=context_json,
                 )
                 self._annotate_synthesis_span(
                     syn_span, answer_synthesizer, ontology_context
                 )
 
         timer.mark_total()
-        self._last_query_metadata = build_local_query_metadata(
+        metadata = build_local_query_metadata(
             workspace_id=self.workspace_id,
             agent_design_pattern=agent_design_pattern,
             question=question,
@@ -1255,6 +1273,7 @@ class _LocalEngine:
         )
         _query_elapsed = timer.to_dict().get("total_ms", 0.0) / 1000.0
         self._log_query_trace(
+            metadata=metadata,
             question=question,
             ontology=active_ontology,
             cypher=cypher,
@@ -1263,11 +1282,12 @@ class _LocalEngine:
             elapsed_seconds=_query_elapsed,
         )
 
-        return answer_text
+        return _LocalAnswer(answer_text, metadata, answer_synthesizer.query_context_in_prompt)
 
     def _log_query_trace(
         self,
         *,
+        metadata: Dict[str, Any],
         question: str,
         ontology: Any,
         cypher: str,
@@ -1288,7 +1308,7 @@ class _LocalEngine:
                     result_count=result_count,
                     reasoning_attempts=reasoning_attempts,
                     elapsed_seconds=elapsed_seconds,
-                    metadata=self._last_query_metadata,
+                    metadata=metadata,
                     workspace_id=self.workspace_id,
                     provider=getattr(self.llm, "provider", None),
                     stage="query",
@@ -1438,7 +1458,7 @@ class _LocalEngine:
         answer_synthesizer: Optional[QueryAnswerSynthesizer] = None,
     ) -> Optional[str]:
         active_answer_synthesizer = answer_synthesizer or QueryAnswerSynthesizer(
-            query_strategy=self._query,
+            query_strategy=QueryStrategy(self.ontology),
             llm=self.llm,
         )
         return active_answer_synthesizer.build_deterministic_answer(
@@ -1459,11 +1479,11 @@ class _LocalEngine:
         "did", "does", "do", "at", "by", "with", "during", "their", "its",
     }
 
-    def _graph_chunk_fallback(self, question: str, database: str) -> str:
+    def _graph_chunk_fallback(self, question: str, database: str) -> List[str]:
         """Retrieve the graph's own Chunk text by question keywords when
         structured retrieval is empty. cypher-safe: static :Chunk label,
         keyword list + workspace_id passed as parameters, read-only, LIMIT.
-        Returns a joined context string or "" on no hit/error.
+        Return unlabelled snippets or an empty list on no hit/error.
         """
         import re as _re
 
@@ -1472,7 +1492,7 @@ class _LocalEngine:
             if len(t) > 2 and t not in self._CHUNK_KW_STOP
         ]
         if not toks:
-            return ""
+            return []
         kws = toks[:8]
         try:
             rows = self.graph_store.query(
@@ -1487,8 +1507,5 @@ class _LocalEngine:
                 enforce_workspace_filter=True,
             )
         except Exception:
-            return ""
-        texts = [str(r.get("text", "")).strip() for r in (rows or []) if r.get("text")]
-        if not texts:
-            return ""
-        return "\n".join(f"[Graph chunk] {t[:400]}" for t in texts)
+            return []
+        return [str(r["text"]).strip()[:400] for r in (rows or []) if r.get("text")]

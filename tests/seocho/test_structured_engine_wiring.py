@@ -46,12 +46,10 @@ def _engine(graph, *, arm, gen_cypher):
     e.graph_store = graph
     e.workspace_id = "acme"
     e.llm = None
-    e._query = None
     e._structured_arm = arm
     e._pinned_schema_resolver = None          # -> introspected schema via get_schema
     e._structured_cypher_generator = lambda q, schema: gen_cypher
     e._structured_synthesizer = lambda q, rows: f"answer:{len(rows)}rows"
-    e._last_query_metadata = {}
     return e
 
 
@@ -64,10 +62,10 @@ def test_structured_pipeline_governed_execute_and_metadata():
     e = _engine(g, arm=ArmConfig.governed(), gen_cypher=SAFE)
     ans = e._run_structured_pipeline("q", database="neo4j", active_ontology=_onto(),
                                      run_context=_ctx())
-    assert ans == "answer:1rows"                       # synthesizer owns the prose (B5)
+    assert ans.text == "answer:1rows"                  # synthesizer owns the prose (B5)
     assert g.calls[-1]["enforce_workspace_filter"] is True      # governed execute (B2)
     assert g.calls[-1]["workspace_id"] == "acme"
-    md = e._last_query_metadata
+    md = ans.metadata
     assert md["engine"] == "structured" and md["answer_source"] == "structured"
     assert md["arm"]["name"] == "governed"
     assert md["guardrail_ledger"]["allowed"] == 1
@@ -76,8 +74,8 @@ def test_structured_pipeline_governed_execute_and_metadata():
 def test_structured_honest_abstain_on_guardrail_reject():
     g = _FakeGraph()
     e = _engine(g, arm=ArmConfig.governed(), gen_cypher=UNSAFE)
-    e._run_structured_pipeline("q", database="neo4j", active_ontology=_onto(), run_context=_ctx())
-    md = e._last_query_metadata
+    result = e._run_structured_pipeline("q", database="neo4j", active_ontology=_onto(), run_context=_ctx())
+    md = result.metadata
     # a guardrail rejection is reported AS a rejection, never as "no evidence" (D5)
     assert md["answer_source"] == "structured_guardrail_rejected"
     assert md["guardrail_ledger"]["rejected"] == 1
@@ -119,10 +117,10 @@ def test_rejection_and_empty_reads_abstain_before_synthesis() -> None:
         graph.rows = []
         engine = _engine(graph, arm=ArmConfig.governed(), gen_cypher=query)
         engine._structured_synthesizer = unexpected_synthesis
-        answer = engine._run_structured_pipeline(
+        result = engine._run_structured_pipeline(
             "Who leads Acme?", database="neo4j", active_ontology=_onto(), run_context=_ctx()
         )
-        metadata = engine._last_query_metadata
+        answer, metadata = result.text, result.metadata
         assert metadata["answer_source"] == source
         assert metadata["structured"]["answer"] == answer
         assert ("rejected" in answer) == (source == "structured_guardrail_rejected")
@@ -134,8 +132,8 @@ def test_zero_aggregate_is_evidence() -> None:
     graph = _FakeGraph()
     graph.rows = [{"count": 0}]
     engine = _engine(graph, arm=ArmConfig.governed(), gen_cypher=SAFE)
-    answer = engine._run_structured_pipeline(
+    result = engine._run_structured_pipeline(
         "How many?", database="neo4j", active_ontology=_onto(), run_context=_ctx()
     )
-    assert answer == "answer:1rows"
-    assert engine._last_query_metadata["answer_source"] == "structured"
+    assert result.text == "answer:1rows"
+    assert result.metadata["answer_source"] == "structured"

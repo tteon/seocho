@@ -1307,7 +1307,7 @@ class Seocho:
         )
         if self._local_mode:
             db = database or (databases[0] if databases and len(databases) > 0 else self.default_database)
-            response = self._engine.ask(
+            result = self._engine.ask_result(
                 message,
                 database=db,
                 reasoning_mode=reasoning_mode,
@@ -1316,7 +1316,7 @@ class Seocho:
                 ontology_override=self._ontology_registry.get(db),
                 engine=engine,
             )
-            metadata = self.last_query_metadata
+            response, metadata = result.text, result.metadata
             semantic_context = dict(metadata.get("semantic_context", {}) or {})
             answer_envelope = {
                 "schema_version": "answer_envelope.v1",

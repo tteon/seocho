@@ -79,6 +79,7 @@ class QueryAnswerSynthesizer:
         # ADR-0144: last LLM-synthesis usage/params, surfaced on rag.synthesize.
         self.last_usage: Optional[Dict[str, int]] = None
         self.last_temperature: Optional[float] = None
+        self.query_context_in_prompt = False
 
     def build_deterministic_answer(
         self,
@@ -116,6 +117,7 @@ class QueryAnswerSynthesizer:
         reasoning_trace: Optional[str] = None,
         vector_context: str = "",
         answer_shape: Any = None,
+        context_json: Optional[str] = None,
     ) -> str:
         system_ans, user_ans = self.query_strategy.render_answer(
             question,
@@ -129,12 +131,22 @@ class QueryAnswerSynthesizer:
         # classified shape expects a value/name/location/list. None or shapes
         # without a directive (explanation/unknown) leave the prompt unchanged
         # — exact baseline behavior, so this is additive.
+        directive = None
         if answer_shape is not None:
             from .answer_shape import terse_directive
 
             directive = terse_directive(answer_shape)
-            if directive:
-                user_ans += f"\n\nOutput format requirement: {directive}"
+        self.query_context_in_prompt = False
+        if directive:
+            user_ans += f"\n\nOutput format requirement: {directive}"
+        elif context_json:
+            user_ans += (
+                "\n\nAudience preferences only. Use this JSON to prioritize the explanation. "
+                "It supplies no facts or permissions. Preserve the reported values, units "
+                "and periods, and point out relevant gaps in the evidence.\n"
+                + context_json
+            )
+            self.query_context_in_prompt = True
         resp = complete_with_task_hints(
             self.llm,
             system=system_ans,

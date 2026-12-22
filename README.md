@@ -213,6 +213,8 @@ finally:
 Evidence varies by query path. If support is unreported, check the source
 before using the answer. For local generation of parameterized Cypher,
 see [Text2Cypher](docs/QUERY_ARCHITECTURE.md#text2cypher-in-the-local-sdk).
+To tailor an explanation to its audience while keeping retrieval unchanged,
+see [query context](docs/SDK_CONTRACT.md#query-context-for-local-answers).
 
 ## More integrations
 

@@ -20,6 +20,7 @@ from .qualification import (
     QualificationRunResult,
 )
 from .qualification_store import QualificationStore
+from .query.answer_context import has_record_content
 from .query.answering import QueryAnswerSynthesizer
 from .query.contracts import QueryPlan
 from .query.executor import GraphQueryExecutor
@@ -50,6 +51,7 @@ class _LocalAnswer(NamedTuple):
 
     text: str
     metadata: Dict[str, Any]
+    query_context_in_prompt: bool = False
 
 
 class _LocalEngine:
@@ -575,6 +577,7 @@ class _LocalEngine:
         query_mode: str = DEFAULT_QUERY_MODE,
         ontology_override: Optional[Any] = None,
         engine: str = "deterministic",
+        context_json: Optional[str] = None,
     ) -> _LocalAnswer:
         """Ontology-aware query: generate Cypher -> execute -> synthesize answer.
 
@@ -718,6 +721,7 @@ class _LocalEngine:
                         query_mode=query_mode,
                         active_ontology=active_ontology,
                         ontology_context=ontology_context,
+                        context_json=context_json,
                     )
                 mismatch = result.metadata.get("ontology_context_mismatch")
                 if mismatch:
@@ -901,6 +905,7 @@ class _LocalEngine:
         query_mode: str,
         active_ontology: Any,
         ontology_context: Any,
+        context_json: Optional[str] = None,
     ) -> _LocalAnswer:
         """Retrieval pipeline body for ask(), wrapped by the rag.ask span."""
         timer = StageTimer()
@@ -1088,7 +1093,10 @@ class _LocalEngine:
                         params = repair_params
                         break
 
-        vector_context = ""
+        # Keep snippets separate from display labels so a blank hit cannot
+        # qualify as evidence just because its prompt line has a prefix.
+        snippets: List[str] = []
+        source = "Vector result"
         if not records and hasattr(self, "_vector_store") and self._vector_store is not None:
             with timer.stage("vector"):
                 try:
@@ -1096,7 +1104,7 @@ class _LocalEngine:
                     if hasattr(vs, "search"):
                         vresults = vs.search(question, limit=3)
                         if vresults:
-                            vector_context = "\n".join(f"[Vector result] {r.text[:300]}" for r in vresults)
+                            snippets = [r.text[:300] for r in vresults]
                 except Exception:
                     pass
         # Graph-native chunk fallback (answerability fix): structured Cypher
@@ -1106,11 +1114,11 @@ class _LocalEngine:
         # answerability diagnosis (2026-06-03) showed the facts live in
         # Chunk.text while structured retrieval misses 70% of the time.
         # Opt-in (SEOCHO_CHUNK_FALLBACK) pending its A/B.
-        if not records and not vector_context and self._chunk_fallback_enabled():
+        if not records and not snippets and self._chunk_fallback_enabled():
             with timer.stage("chunk_fallback"):
-                chunk_ctx = self._graph_chunk_fallback(question, database)
-                if chunk_ctx:
-                    vector_context = chunk_ctx
+                snippets = self._graph_chunk_fallback(question, database)
+                source = "Graph chunk"
+        vector_context = "\n".join(f"[{source}] {text}" for text in snippets)
 
         with self._traced_stage(timer, "ontology_context_check"):
             ontology_context_mismatch = self._query_ontology_context_mismatch(database, ontology_context)
@@ -1218,6 +1226,11 @@ class _LocalEngine:
 
             if answer_shape_enabled():
                 answer_shape = classify_answer_shape(question)
+            if context_json and (
+                ontology_context_mismatch.get("blocked")
+                or not (has_record_content(records) or any(text.strip() for text in snippets))
+            ):
+                context_json = None
             with start_span(
                 "rag.synthesize",
                 output_data={"result_count": len(records) if records else 0},
@@ -1230,6 +1243,7 @@ class _LocalEngine:
                     reasoning_trace=reasoning_trace,
                     vector_context=vector_context,
                     answer_shape=answer_shape,
+                    context_json=context_json,
                 )
                 self._annotate_synthesis_span(
                     syn_span, answer_synthesizer, ontology_context
@@ -1268,7 +1282,7 @@ class _LocalEngine:
             elapsed_seconds=_query_elapsed,
         )
 
-        return _LocalAnswer(answer_text, metadata)
+        return _LocalAnswer(answer_text, metadata, answer_synthesizer.query_context_in_prompt)
 
     def _log_query_trace(
         self,
@@ -1465,11 +1479,11 @@ class _LocalEngine:
         "did", "does", "do", "at", "by", "with", "during", "their", "its",
     }
 
-    def _graph_chunk_fallback(self, question: str, database: str) -> str:
+    def _graph_chunk_fallback(self, question: str, database: str) -> List[str]:
         """Retrieve the graph's own Chunk text by question keywords when
         structured retrieval is empty. cypher-safe: static :Chunk label,
         keyword list + workspace_id passed as parameters, read-only, LIMIT.
-        Returns a joined context string or "" on no hit/error.
+        Return unlabelled snippets or an empty list on no hit/error.
         """
         import re as _re
 
@@ -1478,7 +1492,7 @@ class _LocalEngine:
             if len(t) > 2 and t not in self._CHUNK_KW_STOP
         ]
         if not toks:
-            return ""
+            return []
         kws = toks[:8]
         try:
             rows = self.graph_store.query(
@@ -1493,8 +1507,5 @@ class _LocalEngine:
                 enforce_workspace_filter=True,
             )
         except Exception:
-            return ""
-        texts = [str(r.get("text", "")).strip() for r in (rows or []) if r.get("text")]
-        if not texts:
-            return ""
-        return "\n".join(f"[Graph chunk] {t[:400]}" for t in texts)
+            return []
+        return [str(r["text"]).strip()[:400] for r in (rows or []) if r.get("text")]

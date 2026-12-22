@@ -87,6 +87,21 @@ See [engine selection](https://github.com/tteon/seocho/blob/main/docs/decisions/
 [grounded generation](https://github.com/tteon/seocho/blob/main/docs/decisions/ADR-0208-grounded-text2cypher.md) and
 [repair](https://github.com/tteon/seocho/blob/main/docs/decisions/ADR-0209-text2cypher-repair-loop.md).
 
+## Answer preferences
+
+The default local engine passes [`query_context`](SDK_CONTRACT.md#query-context-for-local-answers)
+to the model only in the final user message of an existing `answer_synthesis`
+call. The planner, Cypher builder, graph reads, repair and fallback
+decisions use the original question. A reader's role cannot select a
+manifest, grant access or fill a missing fact.
+
+Exact observations, clarifications and computed answers return directly.
+If observation lookup falls through to the normal pipeline, the usual
+synthesis rules apply. The SDK skips preferences when a terse output
+directive is active, the drift policy marks the result as blocked, or
+neither graph values nor vector or chunk text provide any content.
+See [ADR-0224](decisions/ADR-0224-query-context-synthesis-only.md).
+
 ## End-To-End Data Flow
 
 ```text

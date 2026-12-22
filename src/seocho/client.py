@@ -35,6 +35,7 @@ from __future__ import annotations
 import logging
 import os
 import warnings
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Dict, List, Optional, Sequence
 
@@ -1228,6 +1229,7 @@ class Seocho:
         query_mode: Optional[str] = None,
         cot_mode: bool = False,
         engine: str = "deterministic",
+        query_context: Mapping[str, object] | None = None,
     ) -> str:
         """Ask a question through the primary public query facade.
 
@@ -1236,6 +1238,9 @@ class Seocho:
 
         - semantic graph QA when graph scope or semantic controls are present
         - chat when you only want the lightweight memory/chat path
+
+        In local deterministic mode, `query_context` supplies reader preferences
+        for existing prose synthesis. Direct answers stay unchanged.
         """
         return self.ask_response(
             message,
@@ -1252,6 +1257,7 @@ class Seocho:
             query_mode=query_mode,
             cot_mode=cot_mode,
             engine=engine,
+            query_context=query_context,
         ).response
 
     def ask_response(
@@ -1271,8 +1277,22 @@ class Seocho:
         query_mode: Optional[str] = None,
         cot_mode: bool = False,
         engine: str = "deterministic",
+        query_context: Mapping[str, object] | None = None,
     ) -> AskResponse:
-        """Return the primary query answer plus runtime metadata."""
+        """Return the primary query answer plus runtime metadata.
+
+        For nonempty preferences, `answer_envelope["query_context_in_prompt"]`
+        reports whether the final synthesis prompt included them.
+        """
+        context_json = None
+        if query_context is not None:
+            from .query.answer_context import normalize_query_context
+
+            context_json = normalize_query_context(query_context)
+            if context_json and (evidence is not None or not self._local_mode or engine != "deterministic"):
+                raise ValueError(
+                    "query_context requires a local deterministic query without evidence="
+                )
         if evidence is not None:
             if (
                 any(
@@ -1315,6 +1335,7 @@ class Seocho:
                 query_mode=normalized_query_mode,
                 ontology_override=self._ontology_registry.get(db),
                 engine=engine,
+                context_json=context_json,
             )
             response, metadata = result.text, result.metadata
             semantic_context = dict(metadata.get("semantic_context", {}) or {})
@@ -1331,6 +1352,8 @@ class Seocho:
                 "routing_decision": dict(metadata.get("strategy_decision", {}) or {}),
                 "rewrite_trace": list(metadata.get("rewrite_trace", []) or []),
             }
+            if context_json:
+                answer_envelope["query_context_in_prompt"] = result.query_context_in_prompt
             if semantic_context:
                 answer_envelope["semantic_context"] = semantic_context
             return AskResponse(

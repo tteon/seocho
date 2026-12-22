@@ -75,6 +75,57 @@ workspace. Use the agent's archive operation for these slots.
 `ask_response` preserves the status and any receipt in `answer_envelope`.
 HTTP and storage errors propagate. See [the example](AGENT_MEMORY.md#using-the-client).
 
+## Query context for local answers
+
+Pass `query_context` by keyword to `Seocho.ask()` or `ask_response()` with
+the default local engine (`engine="deterministic"`). For example, an
+operations lead may want to know which delays the records can explain.
+
+```python
+result = client.ask_response(
+    "Explain the change in delivery times.",
+    query_context={
+        "role": "operations lead",
+        "task": "weekly review",
+        "focus": ["delays", "missing evidence"],
+        "constraints": ["Separate observations from possible causes"],
+    },
+)
+print(result.response)
+print(result.answer_envelope.get("query_context_in_prompt"))
+```
+
+The SDK can include these preferences in the final user message of an
+existing answer synthesis call. It does so only when all three conditions hold.
+
+- The graph returned a nonempty value (including `0` or `False`), or
+  vector search or chunk lookup supplied nonblank text.
+- The prompt allows prose. A directive to return only a number, name,
+  location or list takes precedence.
+- The ontology drift policy has not marked the result as blocked.
+
+Direct answers and clarification questions stay unchanged. The SDK makes
+no extra model call.
+
+For nonempty context, `query_context_in_prompt` is `True` if the final
+prompt included the preferences and `False` if the SDK skipped them.
+The flag cannot tell you whether the model followed them. Omitted or
+empty context leaves the request unchanged and the flag absent.
+
+You can supply custom keys. Use a mapping with nonblank string keys that
+contain no control characters and remain unique after trimming. Values
+can be strings, `None`, lists, tuples or nested mappings. The SDK strips
+control characters and surrounding whitespace from strings, then removes
+blank values, `None` and empty containers recursively. The root counts as
+the first of up to four container levels. The normalized compact JSON
+with sorted keys must fit in 2,000 characters.
+
+Invalid input raises `ValueError`. HTTP mode, `engine="structured"` and
+`evidence=` reject nonempty context with `ValueError` before any query or
+transport call. Keep sensitive information out of preferences. The model
+receives included text and traces can record it when
+`SEOCHO_TRACE_CAPTURE_CONTENT=1`. See [query routing](QUERY_ARCHITECTURE.md#answer-preferences).
+
 ## 1. Status legend
 
 | Mark | Meaning |

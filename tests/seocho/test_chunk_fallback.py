@@ -50,19 +50,19 @@ def test_fallback_passes_keywords_and_workspace_as_params() -> None:
     assert seen["params"]["workspace_id"] == "ws-cf"
     assert "apple" in seen["params"]["kws"]            # content keyword kept
     assert "where" not in seen["params"]["kws"]        # stopword dropped
-    assert "Cupertino" in ctx and ctx.startswith("[Graph chunk]")
+    assert ctx == ["Apple Inc. is headquartered in Cupertino, California."]
 
 
 def test_fallback_empty_question_returns_blank() -> None:
     eng = _engine(lambda c, p, d: [{"text": "x"}])
-    assert eng._graph_chunk_fallback("", "db") == ""
+    assert eng._graph_chunk_fallback("", "db") == []
     # all-stopword question → no keywords → no query
-    assert eng._graph_chunk_fallback("what is the", "db") == ""
+    assert eng._graph_chunk_fallback("what is the", "db") == []
 
 
 def test_fallback_no_chunk_hit_returns_blank() -> None:
     eng = _engine(lambda c, p, d: [])
-    assert eng._graph_chunk_fallback("Apple revenue 2023", "db") == ""
+    assert eng._graph_chunk_fallback("Apple revenue 2023", "db") == []
 
 
 def test_fallback_swallows_query_error() -> None:
@@ -70,4 +70,4 @@ def test_fallback_swallows_query_error() -> None:
         raise RuntimeError("bolt down")
 
     eng = _engine(boom)
-    assert eng._graph_chunk_fallback("Apple revenue", "db") == ""
+    assert eng._graph_chunk_fallback("Apple revenue", "db") == []

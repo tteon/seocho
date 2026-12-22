@@ -1,5 +1,10 @@
 # Decision Log
 
+## 2026-12-22
+
+- [Proposed] [ADR-0224](ADR-0224-query-context-synthesis-only.md)
+  - apply reader preferences only during existing local answer synthesis
+
 ## 2026-12-21
 
 - [Proposed] [ADR-0252](ADR-0252-semantic-reports.md)

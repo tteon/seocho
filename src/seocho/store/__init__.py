@@ -4,6 +4,8 @@ seocho.store — Storage backend abstractions.
 Where to look:
 - ``graph``: Neo4j/DozerDB graph store
   (write nodes/rels, query Cypher)
+- ``hydradb``: HydraDB graph store over Bolt
+  (integer vertex IDs, S3-backed distributed graph)
 - ``vector``: FAISS / LanceDB vector similarity search
 - ``llm``: OpenAI-compatible LLM and embedding backends
 """
@@ -14,6 +16,7 @@ from .graph import (
     Neo4jGraphStore,
     WorkspaceFilterMissingError,
 )
+from .hydradb import HydraDBGraphStore, hydradb_vertex_id
 from .llm import (
     DeepSeekBackend,
     EmbeddingBackend,
@@ -46,6 +49,8 @@ __all__ = [
     "WorkspaceFilterMissingError",
     "GraphStore",
     "Neo4jGraphStore",
+    "HydraDBGraphStore",
+    "hydradb_vertex_id",
     "ProviderSpec",
     "LLMBackend",
     "EmbeddingBackend",

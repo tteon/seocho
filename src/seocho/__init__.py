@@ -9,7 +9,7 @@ and must not be treated as an extension point.
 
 1. :class:`seocho.store.graph.GraphStore`
    Graph database backend. Ships with :class:`Neo4jGraphStore` for
-   DozerDB / Neo4j.
+   DozerDB / Neo4j and :class:`HydraDBGraphStore` for HydraDB over Bolt.
 
 2. :class:`seocho.store.vector.VectorStore`
    Vector similarity store. Ships with :class:`FAISSVectorStore` and
@@ -263,6 +263,11 @@ _MODULE_EXPORTS: Dict[str, Iterable[str]] = {
         "VectorSearchResult",
         "VectorStore",
         "create_vector_store",
+    ],
+    ".graph_store": [
+        "GraphStore",
+        "HydraDBGraphStore",
+        "Neo4jGraphStore",
     ],
     ".semantic": [
         "ApprovedArtifacts",

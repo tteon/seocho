@@ -31,6 +31,7 @@ count by source, close resources.
 
 - `Neo4jGraphStore` — Neo4j / DozerDB over Bolt, production use
 - `LadybugGraphStore` — embedded LadybugDB, zero-config local use
+- `HydraDBGraphStore` — HydraDB over Bolt, object-store-native distributed graph
 
 **Adding a backend:** subclass `GraphStore`, implement every abstract
 method, verify against `tests/seocho/test_ladybug_store.py`-style

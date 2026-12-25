@@ -232,3 +232,11 @@ by workspace/model/outcome, inspect question evidence and compare a baseline
 with a candidate. The browser uses the same comparison contract as the CLI.
 It reads local files and makes no model or database calls. See the
 [dashboard guide](EXPERIMENT_DASHBOARD.md) for scope, limits and troubleshooting.
+
+## Inspect a query handoff
+
+The [memory review example](../examples/agent_memory/REVIEW.md) connects
+authorized memory receipts, agent exchanges and registered query alternatives
+in a portable directed graph. Use the JSONL path for recorded spans and the
+SDK path to attach host-reviewed SQL or Cypher previews. The existing run
+catalog remains read-only.

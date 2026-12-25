@@ -17,6 +17,8 @@ to your application, who can approve them and which sources count as evidence.
 A second agent can check whether its graph has caught up before answering.
 It can also reconstruct the answer supported by an earlier revision.
 
+[Inspect a memory-guided query](examples/agent_memory/REVIEW.md) in a local browser and compare SQL or Cypher alternatives.
+
 ## Try it without a server
 
 Run the [library example](examples/library_memory.py) with [uv](https://docs.astral.sh/uv/).

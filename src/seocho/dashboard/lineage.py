@@ -6,7 +6,8 @@ import hashlib
 import json
 from importlib.resources import files
 from pathlib import Path
-from typing import Any, Iterable, Mapping, TYPE_CHECKING
+from typing import Any, TYPE_CHECKING
+from collections.abc import Iterable, Mapping
 
 if TYPE_CHECKING:
     from ..agent.exchange import AgentExchange
@@ -193,7 +194,7 @@ def from_spans(
     """Read explicitly scoped JSONL spans. Parentage never implies a memory read."""
     g = ReviewGraph(workspace_id, trace_id)
     parents = []
-    seen = {}
+    seen: dict[str, Mapping[str, Any]] = {}
     for record in records:
         meta = record.get("metadata") or {}
         if not isinstance(meta, dict) or meta.get("trace_id") != trace_id:

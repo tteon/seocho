@@ -462,6 +462,16 @@ def test_registered_pg_contract_without_service() -> None:
         ]
         return db
 
+    import yaml
+
+    doc = yaml.safe_load(RAW)
+    first, second = doc["data_layer"]["foreign_keys"]
+    first["constraint_name"] = second["constraint_name"] = "fk_pickup"
+    bind(pg(), raw=yaml.safe_dump(doc).encode())
+    second["constraint_name"] = "other"
+    with pytest.raises(Clarify, match="mandatory"):
+        bind(pg(), raw=yaml.safe_dump(doc).encode())
+
     db = pg()
     data = bind(db)
     assert data.catalog.version != bind(pg("text")).catalog.version

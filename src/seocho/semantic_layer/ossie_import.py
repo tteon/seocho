@@ -168,7 +168,7 @@ def _hops(model: Model, view: Projection, keys: dict[Join, bool]) -> tuple[Hop, 
             # independent component and the complete database FK still match.
             if grouped[sig[:2]] != 1 or sig[:2] not in surviving:
                 flags.append("UNRESOLVED_JOIN")
-        if not view.physical.issuperset(parts):
+        if sig not in view.physical_groups and not view.physical.issuperset(parts):
             flags.append("MISSING_PHYSICAL_FK")
         if None in witnesses:
             flags.append("MISSING_SEMANTIC_FK")

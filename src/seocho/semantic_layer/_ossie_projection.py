@@ -51,6 +51,7 @@ class Projection:
     terms: dict[str, Term]
     joins: set[Join]
     physical: set[Component]
+    physical_groups: set[Join]
     semantic: dict[Component, Witness]
 
 
@@ -110,10 +111,28 @@ def project(native: Document) -> Projection:
         if not pairs or signature in joins:
             raise Clarify("empty or duplicate grouped join")
         joins.add(signature)
-    physical = {
-        (columns[row["source_column_id"]], columns[row["target_column_id"]])
-        for row in data["foreign_keys"]
-    }
+    # Unnamed legacy rows cannot establish a constraint boundary. Keep
+    # named groups separate, including pairs shared by several constraints.
+    physical: set[Component] = set()
+    named: dict[tuple[str, str, str], list[tuple[str, str]]] = {}
+    for fk in data["foreign_keys"]:
+        left = columns[fk["source_column_id"]]
+        right = columns[fk["target_column_id"]]
+        name = fk.get("constraint_name")
+        if name is None:
+            if (left, right) in physical:
+                raise Clarify("duplicate physical key")
+            physical.add((left, right))
+        else:
+            group = (left[0], right[0], text(name))
+            named.setdefault(group, []).append((left[1], right[1]))
+    physical_groups: set[Join] = set()
+    for (source, target, _), pairs in named.items():
+        if len({a for a, _ in pairs}) != len(pairs) or len(
+            {b for _, b in pairs}
+        ) != len(pairs):
+            raise Clarify("duplicate constraint column")
+        physical_groups.add((source, target, tuple(sorted(pairs))))
     semantic: dict[Component, Witness] = {}
     for row in layer["semantic_fks"]:
         component = columns[row["column_id"]], attrs[row["column_attribute_id"]]
@@ -123,7 +142,7 @@ def project(native: Document) -> Projection:
         ):
             raise Clarify("invalid join evidence")
         _put(semantic, component, (enabled, row.get("method"), verified))
-    return Projection(terms, joins, physical, semantic)
+    return Projection(terms, joins, physical, physical_groups, semantic)
 
 
 def _field(field: Document, dataset: str, table: str) -> str | None:

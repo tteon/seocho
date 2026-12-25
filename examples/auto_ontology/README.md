@@ -424,3 +424,19 @@ The fixture deliberately includes a second tenant with overlapping IDs.
 The test reads a synthetic native export and real PostgreSQL catalogs.
 It does not start an Auto Ontology server. Dispose of the test service
 afterward. A row cap cannot bound the cost of checking every match.
+
+### Declared foreign keys in native YAML
+
+The catalog keeps unnamed pairs in `foreign_keys`. A missing or null
+`constraint_name` preserves the legacy representation. When the native
+export contains named constraints, `foreign_key_groups` contains one entry
+per distinct directed key, with a complete `columns` array. Each item pairs
+a source column with a target column. The connector uses the constraint
+name only within a table pair and does not publish it to agents.
+
+For example, a key on (Tenant, Pickup) must match both columns of
+(Tenant, Code). A match on Pickup alone can mix tenants. A shared Tenant
+pair may appear in several groups. The import audit and report registry
+check a named group as a unit. They still require the independent evidence
+for the selected relationship, including the current PostgreSQL constraint
+for a physical role. Neither a group nor a model suggestion grants approval.

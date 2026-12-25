@@ -89,14 +89,19 @@ class Registry:
         names = {t: f"{database}.public.{t}" for t in tables}
         by_table = {term["table"]: tuple(term["primary_key"]) for term in meta["terms"]}
         primary = {t: by_table.get(names[t], ()) for t in tables}
-        grouped = {
-            (
-                j["source"],
-                j["target"],
-                tuple((p["source"], p["target"]) for p in j["columns"]),
-            )
-            for j in meta["joins"]
-        }
+
+        def groups(key: str) -> set[tuple[str, str, tuple[tuple[str, str], ...]]]:
+            return {
+                (
+                    j["source"],
+                    j["target"],
+                    tuple((p["source"], p["target"]) for p in j["columns"]),
+                )
+                for j in meta.get(key, ())
+            }
+
+        grouped = groups("joins")
+        declared = groups("foreign_key_groups")
         physical = {(p["source"], p["target"]) for p in meta["foreign_keys"]}
         semantic = {(p["source"], p["target"]): p for p in meta["semantic_fks"]}
         edges = {}
@@ -126,7 +131,9 @@ class Registry:
                     ):
                         raise Clarify("vetoed relationship")
                     if role.basis == "foreign_key":
-                        if pair not in physical or keys.get(sig) is not True:
+                        if (sig not in declared and pair not in physical) or keys.get(
+                            sig
+                        ) is not True:
                             raise Clarify("expected a mandatory validated FK")
                     elif (
                         role.basis != "business"

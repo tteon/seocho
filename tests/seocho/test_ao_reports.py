@@ -116,3 +116,39 @@ def test_blocked_report_returns_no_host_details(tool):
     registry.side_effect = ValueError("private")
     with pytest.raises(ToolError, match=r"^Report unavailable\.$"):
         call("sales")
+
+
+def test_pickup_definition_needs_an_independent_host_review(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Synthetic GraphQL input, no running DataHub or PostgreSQL required."""
+    from seocho.connectors.datahub import DEFAULT_APPROVED_TAG
+    from seocho.connectors.auto_ontology import AutoOntologyCatalog
+
+    root = Path(__file__).resolve().parents[2]
+    monkeypatch.syspath_prepend(str(root / "examples/auto_ontology"))
+    from reviewed_pickup import TERM, bind_pickup, candidate
+
+    entity = {
+        "urn": TERM,
+        "properties": {"name": "Pickup", "description": "Collection hub."},
+        "tags": {"tags": [{"tag": {"name": DEFAULT_APPROVED_TAG}}]},
+    }
+    original = candidate("demo", "logistics", entity)
+    assert original.terms.path == ("pickup",)
+    assert original.revision != candidate("other", "logistics", entity).revision
+    for change in ({"tags": {}}, {"urn": "other"}, {"properties": {"name": "Pickup"}}):
+        with pytest.raises(Clarify):
+            candidate("demo", "logistics", {**entity, **change})
+    entity["properties"] = {"name": "Pickup", "description": "Destination hub."}
+    current = candidate("demo", "logistics", entity)
+    raw = (root / "tests/seocho/fixtures/semantic/deliveries.yaml").read_bytes()
+    with pytest.raises(Clarify, match="needs review"):
+        bind_pickup(
+            None,
+            "demo",
+            AutoOntologyCatalog(raw, database_id="logistics"),
+            database_id="logistics",
+            current=current,
+            reviewed_revision=original.revision,
+        )

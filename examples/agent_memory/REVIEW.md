@@ -79,3 +79,45 @@ transactionally consistent source revision and invalidate affected proofs on
 changes. SQLite connection counters cannot detect writes from other clients.
 The compiler requires functional links. A missing intermediate ID blocks
 projection, and a many-to-many relationship would need a different design.
+
+## Infer the handover region when the site link is missing
+
+Where was order 7 handed to its recipient? The parcel log has no handover
+site, so the country and region cannot be reached through that log. An
+independent scanner log includes both dispatch and recipient handover.
+The example starts with the missing link. It builds no shortcut table.
+
+```sh
+uv run python -m examples.agent_memory.handover_region --graph handover.html
+```
+
+Open **Missing site / scan** to inspect the receipt and the SQL. Compare it
+with **Missing site / site**. The same question has two possible proofs.
+
+| Evidence | Path |
+| --- | --- |
+| Parcel log | Order → parcel → handover → site → country → region |
+| Scanner log | Order ← FOR_ORDER – scan – DEVICE_IN → region |
+
+For this fixture, an order has one final handover. A steward approves
+a rule that the recipient and device are together at that event. Only a
+verified, unrevoked, in-person recipient handover qualifies. The rule
+infers `DELIVERED_IN(order, region)` for this question without asserting
+a site, country or durable edge. It cannot answer where the order was
+dispatched. Two qualifying scans block the answer even if they agree.
+
+The SDK checks the approved metric and reads the scan path again for
+freshness. The separate offline comparison also reads the parcel log.
+
+| Comparison | Meaning |
+| --- | --- |
+| INFERRED | Only the scan supports the region. |
+| AGREEMENT | Both paths reach the same region. |
+| HOLD | The scan proof failed or the two regions disagree. |
+
+Try changing the device region while the site is known. The scan alone
+will follow the device. Only the comparison catches the discrepancy.
+The two-hop count describes one scan proof. It excludes the freshness
+read and the comparison. The example assumes trusted event flags and a
+private, single-workspace SQLite fixture. A mislabeled scan can still give
+a wrong answer. Split deliveries require a different rule.

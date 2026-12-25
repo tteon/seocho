@@ -803,3 +803,24 @@ def test_reviewed_import_requires_an_approved_key_and_explicit_role() -> None:
     assert router.preview.call_args.kwargs["previous"] == "approved"
     assert router.run.call_args.kwargs["confirmed"].requested == plan
     assert result.usage.memory_reads == 4
+
+
+def test_named_constraints_cannot_supply_partial_or_spliced_evidence() -> None:
+    source, ao = documents(composite=True)
+    left, right = ao["data_layer"]["foreign_keys"]
+    left["constraint_name"] = right["constraint_name"] = "fk_buyer"
+    matching = ImportAudit(source, ao, db=database(composite=True), **SCOPE)
+    assert matching.inspect(CITY).status == "PLAN"
+    for changed in ("other", None):
+        right["constraint_name"] = changed
+        finding = ImportAudit(source, ao, db=database(composite=True), **SCOPE).inspect(
+            CITY
+        )
+        assert finding.status == "REVIEW"
+        assert "MISSING_PHYSICAL_FK" in finding.candidates[0][0].flags
+    # A complete DB constraint on the smaller key does not split AO's larger one.
+    right["constraint_name"] = "fk_buyer"
+    single, projection = documents()
+    projection["data_layer"]["foreign_keys"] = [left, right]
+    finding = ImportAudit(single, projection, db=database(), **SCOPE).inspect(CITY)
+    assert "MISSING_PHYSICAL_FK" in finding.candidates[0][0].flags

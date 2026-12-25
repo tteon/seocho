@@ -424,3 +424,52 @@ The fixture deliberately includes a second tenant with overlapping IDs.
 The test reads a synthetic native export and real PostgreSQL catalogs.
 It does not start an Auto Ontology server. Dispose of the test service
 afterward. A row cap cannot bound the cost of checking every match.
+
+### Declared foreign keys in native YAML
+
+The catalog keeps unnamed pairs in `foreign_keys`. A missing or null
+`constraint_name` preserves the legacy representation. When the native
+export contains named constraints, `foreign_key_groups` contains one entry
+per distinct directed key, with a complete `columns` array. Each item pairs
+a source column with a target column. The connector uses the constraint
+name only within a table pair and does not publish it to agents.
+
+For example, a key on (Tenant, Pickup) must match both columns of
+(Tenant, Code). A match on Pickup alone can mix tenants. A shared Tenant
+pair may appear in several groups. The import audit and report registry
+check a named group as a unit. They still require the independent evidence
+for the selected relationship, including the current PostgreSQL constraint
+for a physical role. Neither a group nor a model suggestion grants approval.
+
+### Keep a reviewed path across agent sessions
+
+The [pickup adapter](reviewed_pickup.py) uses the
+[delivery fixture](../../tests/seocho/fixtures/semantic/deliveries.sql).
+Both tenants use the same hub codes. A pickup report needs the tenant and
+the pickup code together, even when the user only mentions a region.
+
+1. Fetch the current, authorized Auto Ontology snapshot and a unique DataHub
+   entity for the configured URN. Call `candidate(workspace, database_id, entity)`.
+   The approval tag makes the definition eligible for review. A host reviewer
+   checks its meaning and pins the revision separately.
+2. For proposal, review and each read, call `bind_pickup` in a fresh read-only
+   repeatable-read transaction. Supply the current definition and the pin from
+   the trusted review record. If either source is unavailable, hide the report.
+3. Use `Handoff.propose` and `Handoff.approve` with distinct principals. Bind the
+   approved report to its host-managed menu and set its `role_terms` to the
+   reviewed definition's terms. Bind `SemanticReports` to the actual reader.
+   The host must maintain the review records alongside the journal.
+4. Give the model only `tool.schema()` when available. Resolve any ambiguity
+   with the user. Pass model arguments to `tool.invoke` and independently
+   supply the confirmed report. Never accept a confirmation from model text.
+
+A host with a versioned local glossary can skip DataHub and pass its own
+`reviewed_definitions={"pickup": revision}` to `Registry.bind`. See the
+[memory contract](../../docs/AGENT_MEMORY.md#reuse-an-approved-path-across-agents)
+for invalidation and source freshness. The connectors do not sync in the background.
+
+Run the service-free checks from the repository root.
+
+```sh
+uv run --extra ci pytest -q tests/seocho/test_ao_reports.py tests/seocho/test_semantic_reports.py -k 'definition or registered_pg'
+```

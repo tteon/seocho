@@ -349,7 +349,9 @@ class OntologyTools:
                 "Discard prior pages and review a fresh first page before proceeding.",
             )
         view = catalog.to_dict()
-        categories = ("terms", "joins", "foreign_keys", "semantic_fks")
+        categories: tuple[str, ...] = ("terms", "joins", "foreign_keys", "semantic_fks")
+        if "foreign_key_groups" in view:
+            categories += ("foreign_key_groups",)
         data: dict[str, Any] = dict(
             database_id=database_id,
             catalog_sha256=catalog.digest,

@@ -7,6 +7,7 @@ import json
 from dataclasses import FrozenInstanceError
 from io import BytesIO
 from pathlib import Path
+from typing import Any
 from unittest.mock import Mock
 
 import pytest
@@ -552,3 +553,86 @@ def test_documented_catalog_fixture() -> None:
     assert join["columns"] == [{"source": "sensor_id", "target": "id"}]
     assert fk["source"] == semantic["source"]
     assert semantic["join_verified"] and not semantic["use_in_join_paths"]
+
+
+def test_native_constraint_names_are_scoped_and_never_flattened(tmp_path: Path) -> None:
+    from seocho.ontology import OntologyTools
+
+    model = yaml.safe_load(NATIVE)
+    layer = model["data_layer"]
+    keys = layer["foreign_keys"]
+    old = ao.AutoOntologyCatalog(NATIVE.encode(), database_id=SCOPE)
+
+    def read() -> ao.AutoOntologyCatalog:
+        return ao.AutoOntologyCatalog(yaml.safe_dump(model).encode(), database_id=SCOPE)
+
+    keys[0]["constraint_name"] = None
+    assert read().digest == old.digest
+    orders, people = layer["databases"][0]["schemas"][0]["tables"]
+    orders["columns"].append({"id": "other", "name": "recipient"})
+    people["columns"].append({"id": "region", "name": "region"})
+    keys[0]["constraint_name"] = "private_fk"
+    keys.append(
+        dict(
+            source_column_id="c1",
+            target_column_id="region",
+            constraint_name="private_fk",
+        )
+    )
+    grouped = read()
+    assert grouped.to_dict()["foreign_keys"] == []
+    assert grouped.to_dict()["foreign_key_groups"] == [
+        {
+            "source": ORDERS,
+            "target": PEOPLE,
+            "columns": [
+                {"source": "buyer", "target": "id"},
+                {"source": "id", "target": "region"},
+            ],
+        }
+    ]
+    keys.reverse()
+    assert read().digest == grouped.digest
+    keys[0]["constraint_name"] = "other_fk"
+    assert read().digest != grouped.digest
+    # The region pair belongs to two separate declared keys.
+    keys.extend(
+        [
+            dict(keys[0], constraint_name="private_fk"),
+            dict(
+                source_column_id="other",
+                target_column_id="c3",
+                constraint_name="other_fk",
+            ),
+        ]
+    )
+    metadata = read().to_dict()
+    assert [len(g["columns"]) for g in metadata["foreign_key_groups"]] == [2, 2]
+    path = tmp_path / "catalog.yaml"
+    path.write_text(yaml.safe_dump(model))
+    result = OntologyTools("demo").catalog(
+        database_id=SCOPE, path=path, term="Shop-Person"
+    )
+    assert result.ok and "private_fk" not in result.to_json()
+    assert result.data["counts"]["foreign_key_groups"] == 2
+    assert (
+        len(
+            [
+                r
+                for r in result.data["relationships"]
+                if r["kind"] == "foreign_key_groups"
+            ]
+        )
+        == 2
+    )
+    keys.append(dict(keys[0]))
+    with pytest.raises(ao.CatalogError, match="native YAML"):
+        read()
+
+
+@pytest.mark.parametrize("bad", ["", " ", 1, True, ["x"]])
+def test_invalid_native_constraint_name(bad: Any) -> None:
+    data = yaml.safe_load(NATIVE)
+    data["data_layer"]["foreign_keys"][0]["constraint_name"] = bad
+    with pytest.raises(ao.CatalogError, match="native YAML"):
+        ao.AutoOntologyCatalog(yaml.safe_dump(data).encode(), database_id=SCOPE)

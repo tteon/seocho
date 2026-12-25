@@ -180,9 +180,39 @@ For example, a customer can pay for someone else's order. Check the payer
 role and aggregation grain before treating a payment total as evidence.
 Keep SQL validation on the SQL side and Cypher validation in the graph
 engine. The [Auto Ontology examples](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/README.md)
-show two optional host integrations. The import audit reads metadata. The
+show optional host integrations. The import audit reads metadata. The
 separate metric adapter implements `MetricPlugin` for `OntologyAgent`.
 The SDK does not register a plugin inside Auto Ontology.
+
+### Reuse an approved path across agents
+
+A dispatcher asks for deliveries by pickup region. Another agent needs the
+same definition tomorrow, after shipments have arrived. Store the reviewed
+path and its evidence in the existing SQL handoff. Run the aggregate again
+with the new reader's permissions and current rows.
+
+By default, `Registry.bind` ties a plan to the entire projected Auto Ontology
+catalog. For independent reviews, build a narrow registry for each path.
+Pass `reviewed_definitions` with a current, host-verified revision for **every**
+role in that registry. This binds the plan to its workspace, dataset, database,
+roles, declared keys and semantic evidence, selected table terms, report fields,
+aggregates and revision references. Changing an unrelated join can then leave
+the plan usable. A change to any selected table term still expires the registry.
+Switching modes requires a new review.
+
+The host owns the mapping between each definition and its source. Include
+changes in meaning, applicable conditions and revocations in the revision or
+withhold the report when no current evidence is available. A content digest
+alone cannot distinguish a change followed by a rollback. Use a monotonic
+source revision if that distinction matters. Source refresh and PostgreSQL
+reads have independent consistency boundaries.
+
+The [pickup adapter](https://github.com/tteon/seocho/blob/main/examples/auto_ontology/reviewed_pickup.py)
+illustrates the optional DataHub boundary. A local reviewer can also supply
+versioned definitions directly. A model can suggest a role. Only the host can
+confirm a report. Revoking a report requires withdrawing its handoff and
+refreshing the offered menu. A menu containing any unavailable report hides
+the entire tool until rebuilt.
 
 ## Evaluation
 

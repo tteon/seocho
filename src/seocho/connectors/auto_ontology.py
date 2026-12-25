@@ -16,7 +16,7 @@ from urllib.parse import urlsplit
 import yaml
 
 from seocho.memory.agent.types import text
-from seocho.semantic_layer._ossie_projection import project
+from seocho.semantic_layer._ossie_projection import Join, project
 
 _MAX_BYTES = 4 * 1024 * 1024
 _MAX_NODES = 100_000
@@ -45,7 +45,7 @@ _FIELDS = {
         "is_nullable",
         "is_unique",
     },
-    "foreign_keys": {"source_column_id", "target_column_id"},
+    "foreign_keys": {"source_column_id", "target_column_id", "constraint_name"},
     "joins": {"source_table_id", "target_table_id", "join_columns"},
     "join_columns": {"source", "target"},
     "terms": {
@@ -197,28 +197,30 @@ def _validate(model: dict, database_id: str) -> None:
             raise CatalogError("invalid_export")
 
 
+def _groups(joins: set[Join]) -> list[dict[str, Any]]:
+    return [
+        dict(
+            source=source,
+            target=target,
+            columns=[dict(source=a, target=b) for a, b in pairs],
+        )
+        for source, target, pairs in sorted(joins)
+    ]
+
+
 def _metadata(raw: bytes, database_id: str) -> dict[str, Any]:
     model = yaml.load(raw.decode("utf-8"), Loader=_Loader)
     if not isinstance(model, dict):
         raise CatalogError("invalid_export")
     _validate(model, database_id)
     view = project(model)
-    if len(view.physical) != len(model["data_layer"]["foreign_keys"]):
-        raise CatalogError("invalid_export")
-    return {
+    result: dict[str, Any] = {
         "database_id": database_id,
         "terms": [
             dict(name=name, table=t.table, primary_key=t.primary, fields=t.fields)
             for name, t in sorted(view.terms.items())
         ],
-        "joins": [
-            dict(
-                source=source,
-                target=target,
-                columns=[dict(source=a, target=b) for a, b in pairs],
-            )
-            for source, target, pairs in sorted(view.joins)
-        ],
+        "joins": _groups(view.joins),
         "foreign_keys": [
             dict(source=".".join(a), target=".".join(b))
             for a, b in sorted(view.physical)
@@ -234,6 +236,10 @@ def _metadata(raw: bytes, database_id: str) -> dict[str, Any]:
             for (a, b), (enabled, method, verified) in sorted(view.semantic.items())
         ],
     }
+    # Keep old digests and payloads stable for older or null-name exports.
+    if view.physical_groups:
+        result["foreign_key_groups"] = _groups(view.physical_groups)
+    return result
 
 
 @dataclass(frozen=True, slots=True, init=False)

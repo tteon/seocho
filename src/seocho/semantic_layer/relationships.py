@@ -73,8 +73,14 @@ class Registry:
         *,
         fields: Mapping[str, Field],
         sums: Mapping[str, Sum],
+        reviewed_definitions: Mapping[str, str] | None = None,
     ) -> Dataset:
-        """Rebuild inside each read transaction, including before proposal/review."""
+        """Rebuild in each read transaction, also at proposal and review.
+
+        By default any catalog change expires the registry. To scope reuse to
+        these roles, supply fresh host-reviewed definition revisions for all
+        of them. These opaque references never grant access or approve a path.
+        """
         meta = export.to_dict()
         if (
             meta["database_id"] != self.database_id
@@ -89,17 +95,23 @@ class Registry:
         names = {t: f"{database}.public.{t}" for t in tables}
         by_table = {term["table"]: tuple(term["primary_key"]) for term in meta["terms"]}
         primary = {t: by_table.get(names[t], ()) for t in tables}
-        grouped = {
-            (
-                j["source"],
-                j["target"],
-                tuple((p["source"], p["target"]) for p in j["columns"]),
-            )
-            for j in meta["joins"]
-        }
+
+        def groups(key: str) -> set[tuple[str, str, tuple[tuple[str, str], ...]]]:
+            return {
+                (
+                    j["source"],
+                    j["target"],
+                    tuple((p["source"], p["target"]) for p in j["columns"]),
+                )
+                for j in meta.get(key, ())
+            }
+
+        grouped = groups("joins")
+        declared = groups("foreign_key_groups")
         physical = {(p["source"], p["target"]) for p in meta["foreign_keys"]}
         semantic = {(p["source"], p["target"]): p for p in meta["semantic_fks"]}
         edges = {}
+        witnesses = []
         with closing(db.cursor()) as cursor:
             schema = _Schema(cursor, db)
             kinds = {}
@@ -126,7 +138,9 @@ class Registry:
                     ):
                         raise Clarify("vetoed relationship")
                     if role.basis == "foreign_key":
-                        if pair not in physical or keys.get(sig) is not True:
+                        if (sig not in declared and pair not in physical) or keys.get(
+                            sig
+                        ) is not True:
                             raise Clarify("expected a mandatory validated FK")
                     elif (
                         role.basis != "business"
@@ -134,6 +148,15 @@ class Registry:
                         or witness["join_verified"] is not True
                     ):
                         raise Clarify("missing verified business evidence")
+                if reviewed_definitions is not None:
+                    pairs = [(f"{a}.{x}", f"{b}.{y}") for x, y in sig[2]]
+                    witnesses.append(
+                        (
+                            role.name,
+                            sig in declared,
+                            [(p in physical, semantic.get(p)) for p in pairs],
+                        )
+                    )
                 edges[role.name] = candidate(
                     role.source, role.target, role.pairs, primary, kinds
                 )
@@ -142,9 +165,33 @@ class Registry:
         grain = primary[self.fact]
         identity = {(t, c) for t, key in primary.items() for c in key}
         identity.update((r.source, x) for r in self.roles for x, _ in r.pairs)
+        scope = export.digest
+        if reviewed_definitions is not None:
+            if not isinstance(reviewed_definitions, Mapping):
+                raise Clarify("expected a reviewed definition map")
+            try:
+                refs = {key: text(ref) for key, ref in reviewed_definitions.items()}
+            except ValueError as exc:
+                raise Clarify("invalid reviewed definition") from exc
+            if refs.keys() != edges.keys():
+                raise Clarify("expected one reviewed definition per role")
+            # Keep all selected table terms. Independent joins to the same
+            # tables are omitted unless they contribute evidence to a role.
+            selected = set(names.values())
+            scope = digest(
+                "reviewed-registry-v1",
+                self.workspace_id,
+                self.dataset_id,
+                self.database_id,
+                refs,
+                sorted(witnesses),
+                [t for t in meta["terms"] if t["table"] in selected],
+                {k: asdict(v) for k, v in fields.items()},
+                {k: asdict(v) for k, v in sums.items()},
+            )
         version = digest(
             "registry-v1",
-            export.digest,
+            scope,
             [(t, c, kinds[t, c]) for t, c in sorted(identity)],
             self.fact,
             [asdict(r) for r in sorted(self.roles, key=lambda r: r.name)],

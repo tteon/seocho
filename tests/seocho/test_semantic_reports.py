@@ -6,7 +6,7 @@ import json
 import os
 import sqlite3
 from pathlib import Path
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import replace
 from typing import Any
@@ -417,7 +417,8 @@ def test_valid_but_guessed_role_cannot_execute(tool: SemanticReports) -> None:
     assert advisory.invoke(raw[:-1] + ', "confirmed":true}') == DENIED
 
 
-def test_registered_pg_contract_without_service() -> None:
+@pytest.fixture
+def pg() -> Callable[..., Any]:
     from unittest.mock import MagicMock
 
     def pg(kind: str = "bpchar") -> Any:
@@ -461,6 +462,63 @@ def test_registered_pg_contract_without_service() -> None:
             directory,
         ]
         return db
+
+    return pg
+
+
+def test_reviewed_definitions_scope_registry_reuse(pg: Callable[..., Any]) -> None:
+    import yaml
+
+    # Review only pickup. Changes to destination must not evict its approval.
+    pickup = replace(REGISTRY, roles=REGISTRY.roles[:1])
+    reviewed = {"pickup": "dispatch/7"}
+    scoped = fields()
+    del scoped["destination_region"]
+
+    def version(raw: bytes, refs: dict[str, str] | None) -> str:
+        return pickup.bind(
+            pg(),
+            AutoOntologyCatalog(raw, database_id="logistics"),
+            fields=scoped,
+            sums={
+                METRIC: Sum(FACT, ("Tenant", "ParcelNo"), "Qty", "parcels", "dispatch")
+            },
+            reviewed_definitions=refs,
+        ).catalog.version
+
+    previous = version(RAW, reviewed)
+    doc = yaml.safe_load(RAW)
+    doc["data_layer"]["joins"].pop()
+    other = yaml.safe_dump(doc).encode()
+    assert version(other, None) != version(RAW, None)
+    assert version(other, reviewed) == previous != version(RAW, None)
+    assert version(RAW, {"pickup": "dispatch/8"}) != previous
+    for refs in (
+        {},
+        {"pickup": ""},
+        {"destination": "dispatch/7"},
+        {"pickup": "v1", "extra": "v2"},
+    ):
+        with pytest.raises(Clarify, match="definition"):
+            version(RAW, refs)
+    pair = doc["semantic_layer"]["semantic_fks"][0]
+    pair["join_verified"] = None
+    assert version(yaml.safe_dump(doc).encode(), reviewed) != previous
+    pair["use_in_join_paths"] = False
+    with pytest.raises(Clarify, match="vetoed"):
+        version(yaml.safe_dump(doc).encode(), reviewed)
+
+
+def test_registered_pg_contract_without_service(pg: Callable[..., Any]) -> None:
+    import yaml
+
+    doc = yaml.safe_load(RAW)
+    first, second = doc["data_layer"]["foreign_keys"]
+    first["constraint_name"] = second["constraint_name"] = "fk_pickup"
+    bind(pg(), raw=yaml.safe_dump(doc).encode())
+    second["constraint_name"] = "other"
+    with pytest.raises(Clarify, match="mandatory"):
+        bind(pg(), raw=yaml.safe_dump(doc).encode())
 
     db = pg()
     data = bind(db)

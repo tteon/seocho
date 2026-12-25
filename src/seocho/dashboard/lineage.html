@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>Memory review · SEOCHO</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f4f6fa;color:#19283a;font:15px/1.5 system-ui,sans-serif}
+header,nav,footer{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{padding:15px 3%;background:#112536;color:white;justify-content:space-between}
+main{margin:2% auto;padding:0 3%}h1{font-size:26px;letter-spacing:-.6px;margin-bottom:4px}
+p,small{color:#50647a}small{font-size:13px}header small{color:#92e5d1}
+button,select,textarea{font:inherit;color:inherit;padding:8px 12px;background:white;border:1px solid #cdd7e1;border-radius:7px;max-width:100%}
+button,select{cursor:pointer}button:hover,button[aria-pressed=true]{background:#dff3ef}
+section,aside{background:white;border-radius:13px;border:1px solid #dce3ec;min-width:0;overflow:hidden}
+section{background:radial-gradient(#dce4ec .8px,transparent 1px) 0 0/17px 17px,#fbfcfe}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(310px,26%);gap:16px;margin:20px 0}
+aside,nav,footer{padding:16px}aside{overflow-wrap:anywhere}nav{background:white;border-bottom:1px solid #e1e7ef}footer{border-top:1px solid #e1e7ef}
+h2{font-size:19px;margin:4px 0 12px}h3{font-size:13px;color:#56667b;margin:15px 0 6px}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;padding:12px;background:#eef2f7;border-radius:8px;font:13px/1.55 monospace}
+#canvas{overflow:auto;max-height:69vh;min-height:395px}
+svg{display:block;margin:auto}g{cursor:pointer}g:hover rect,g:focus rect{stroke:#126ca2;stroke-width:2}
+#save{background:#0d6459;color:white;margin-top:10px}textarea{width:100%}
+#neighbors button{font-size:13px;margin:2px;text-align:left;overflow-wrap:anywhere}
+@media(max-width:900px){.layout{grid-template-columns:1fr}#canvas{min-height:260px;max-height:48vh}}
+</style>
+<header><strong>SEOCHO　/　Memory review</strong><small id="scope"></small></header>
+<main><h1>Trace the decision</h1>
+<p>Inspect a handoff or follow the evidence behind a query. Arrows show recorded links, not proof of causation.</p>
+<div class="layout"><section>
+<nav><select aria-label="Find a node" id="find"></select><button id="all">All links</button><button id="before">Upstream</button><button id="after">Downstream</button><button id="minus" aria-label="Zoom out">−</button><button id="plus" aria-label="Zoom in">+</button></nav>
+<div id="canvas"><svg xmlns="http://www.w3.org/2000/svg" id="graph" aria-label="Directed graph"><defs><marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10Z" fill="#768ba2"/></marker></defs><g id="links"></g><g id="nodes"></g></svg></div>
+<footer><small id="total"></small><small>Local file · no database credentials or remote calls</small></footer>
+</section><aside><small id="type"></small><h2 id="label"></h2><pre id="detail"></pre>
+<div id="review" hidden><h3>Compare a registered alternative</h3><select id="choice" aria-label="Alternative plan"></select><pre id="candidate"></pre>
+<label>Review note<textarea rows="2" id="note" maxlength="600" placeholder="Which relationship or role needs correction?"></textarea></label>
+<button id="save">Download proposal</button><p><small>Requires host review. This file cannot execute a query or update memory.</small></p></div>
+<h3>Direct links</h3><div id="neighbors"></div></aside></div></main>
+<script>
+"use strict";
+const data=JSON.parse(__GRAPH__);
+const $=id=>document.getElementById(id), byKey=new Map(data.nodes.map(n=>[n.key,n]));
+let active=data.nodes.find(n=>n.plans)||data.nodes[0],mode="all",zoom=1;
+$("scope").textContent="Workspace "+data.workspace+"   /   Run "+data.run;
+for(const n of data.nodes)$("find").add(new Option(n.kind+" · "+n.label,n.key));
+function svg(parent,name,attrs,label){
+  const el=document.createElementNS("http://www.w3.org/2000/svg",name);
+  for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);
+  if(label!==undefined)el.textContent=label;
+  parent.append(el);return el;
+}
+function draw(){
+  const visible=new Set([active.key]);
+  if(mode==="all")for(const n of data.nodes)visible.add(n.key);
+  else for(const k of visible)for(const [a,b] of data.edges){
+    if(mode==="before"&&b===k)visible.add(a);
+    if(mode==="after"&&a===k)visible.add(b);
+  }
+  const edges=data.edges.filter(([a,b])=>visible.has(a)&&visible.has(b));
+  const nodes=data.nodes.filter(n=>visible.has(n.key));
+  for(const id of ["all","before","after"])$(id).setAttribute("aria-pressed",id===mode);
+  $("total").textContent=nodes.length+" nodes · "+edges.length+" links";
+  // Peel acyclic roots. Break remaining cycles for layout only, retaining back edges.
+  const pending=new Set(nodes.map(n=>n.key)), columns=[],xy=new Map();
+  while(pending.size){
+    const group=[...pending].filter(k=>!edges.some(([a,b])=>a!==b&&b===k&&pending.has(a)));
+    if(!group.length)group.push(pending.values().next().value);
+    columns.push(group);group.forEach(k=>pending.delete(k));
+  }
+  const w=columns.length*232+22,h=Math.max(360,Math.max(...columns.map(c=>c.length))*122+100);
+  columns.forEach((c,i)=>c.forEach((k,j)=>xy.set(k,[34+i*232,h/2-31+(j-(c.length-1)/2)*122])));
+  const graph=$("graph");
+  graph.setAttribute("viewBox","0 0 "+w+" "+h);
+  const scale=zoom*Math.max(.61,Math.min(1.2,$("canvas").clientWidth/w));
+  graph.setAttribute("width",w*scale);graph.setAttribute("height",h*scale);
+  $("links").replaceChildren();$("nodes").replaceChildren();
+  const lanes=new Map();
+  for(const [a,b,r] of edges){
+    let [x,y]=xy.get(a),[u,v]=xy.get(b);
+    const name=JSON.stringify([a,b]),lane=lanes.get(name)||0;lanes.set(name,lane+1);
+    const back=u<=x,skip=u-x>232;
+    const curve=Math.max(12,Math.min(y,v)-34-lane*10);
+    let d=back||skip?'M'+(x+108)+' '+y+' C'+(x+160)+' '+curve+' '+(u+12)+' '+curve+' '+(u+52)+' '+v:
+      'M'+(x+166)+' '+(y+31)+' C'+(x+210)+' '+(y+31+lane*18)+' '+(u-44)+' '+(v+31+lane*18)+' '+u+' '+(v+31);
+    const line=svg($("links"),'path',{d,fill:'none',stroke:a===active.key||b===active.key?'#168475':'#94a7bd','stroke-width':2,'marker-end':'url(#arrow)'});
+    svg(line,'title',{},r);
+  }
+  for(const n of nodes){
+    const [x,y]=xy.get(n.key),on=n===active;
+    const g=svg($("nodes"),"g",{transform:"translate("+x+" "+y+")",tabindex:0,role:"button","aria-label":n.label});
+    svg(g,'rect',{width:166,height:62,rx:10,fill:on?'#125f57':'white',stroke:on?'#125f57':'#becbd9'});
+    svg(g,'text',{x:13,y:21,fill:on?'#b4f2dd':'#48738e','font-size':11},n.kind.toUpperCase().slice(0,20));
+    svg(g,'text',{x:13,y:44,fill:on?'white':'#1d3348','font-size':14,'font-weight':600},n.label.length>17?n.label.slice(0,15)+'…':n.label);
+    svg(g,'title',{},n.label);
+    if(on)g.setAttribute("aria-pressed","true");g.onclick=()=>select(n.key);
+    g.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(n.key);$('nodes').querySelector('[aria-pressed=true]').focus()}};
+  }
+  const [x,y]=xy.get(active.key);
+  $("canvas").scrollLeft=(x+83)*scale-$("canvas").clientWidth/2;
+  $("canvas").scrollTop=(y+31)*scale-$("canvas").clientHeight/2;
+}
+function select(key){
+  active=byKey.get(key);$("find").value=key;
+  $("type").textContent=active.kind+" · "+(active.pin||key);
+  $("label").textContent=active.label;
+  $("detail").hidden=!active.detail;
+  $("detail").textContent=active.detail;
+  $("neighbors").replaceChildren();
+  for(const [a,b,r] of data.edges){
+    if(a!==key&&b!==key)continue;
+    const other=a===key?b:a,btn=document.createElement('button');
+    btn.textContent=(a===key?'→ ':'← ')+r+' · '+byKey.get(other).label;
+    btn.onclick=()=>select(other);$("neighbors").append(btn);
+  }
+  $("review").hidden=!active.plans;$("note").value='';
+  if(active.plans){
+    $("choice").replaceChildren();
+    for(const k of Object.keys(active.plans))$("choice").add(new Option(k+(k===active.selected?' (current)':''),k));
+    $("choice").value=Object.keys(active.plans).find(k=>k!==active.selected)||active.selected;
+    $("choice").onchange=()=>{$("candidate").textContent=active.plans[$("choice").value]};
+    $("choice").onchange();
+  }
+  draw();
+}
+$("save").onclick=()=>{
+  const draft={snapshot:data.snapshot,node:active.key,choice:$("choice").value,note:$("note").value};
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(new Blob([JSON.stringify(draft,null,2)],{type:'application/json'}));
+  link.download='seocho-proposal.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+};
+$("find").onchange=e=>select(e.target.value);
+for(const name of ['all','before','after'])$(name).onclick=()=>{mode=name;draw()};
+$("minus").onclick=()=>{zoom=Math.max(.25,zoom/1.2);draw()};
+$("plus").onclick=()=>{zoom=Math.min(2,zoom*1.2);draw()};
+window.onresize=draw;select(active.key);
+</script></html>

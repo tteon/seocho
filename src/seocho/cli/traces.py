@@ -13,6 +13,15 @@ def register(subparsers: Any) -> None:
         help="Query trace spans from a JSONL file (read-safe, no server)",
     )
     traces_parser.add_argument(
+        "--graph-out", help="Create an offline HTML graph of explicitly scoped spans"
+    )
+    traces_parser.add_argument(
+        "--graph-workspace", help="Exact workspace ID for graph export"
+    )
+    traces_parser.add_argument(
+        "--graph-trace", help="Exact local trace ID for graph export"
+    )
+    traces_parser.add_argument(
         "--path",
         default=None,
         help="JSONL trace file (default: $SEOCHO_TRACE_JSONL_PATH or ./traces/seocho.jsonl)",
@@ -74,6 +83,25 @@ def handle(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 1
+
+    if getattr(args, "graph_out", None):
+        from pathlib import Path
+        from ..dashboard.lineage import from_spans
+
+        if not args.graph_workspace or not args.graph_trace or args.output_json:
+            print(
+                "Graph export requires --graph-workspace and --graph-trace without --json",
+                file=sys.stderr,
+            )
+            return 2
+        try:
+            from_spans(spans, args.graph_workspace, args.graph_trace).write(
+                Path(args.graph_out)
+            )
+        except (ValueError, OSError) as exc:
+            print(f"Cannot export graph: {exc}", file=sys.stderr)
+            return 1
+        return 0
 
     if args.sort_latency:
         spans.sort(

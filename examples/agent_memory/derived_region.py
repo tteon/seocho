@@ -2,6 +2,7 @@
 
 import argparse
 import sqlite3
+from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
@@ -15,11 +16,19 @@ from seocho.memory.agent import (
     InMemoryJournal,
     OntologyAgent,
     Scope,
+    Vocabulary,
 )
 from seocho.ontology import NodeDef, Ontology, P, RelDef
 from seocho.semantic_layer.inference import Entity, Program
 from seocho.semantic_layer.role_sql import Catalog, Edge, Field
-from seocho.semantic_layer.verified_sql import Dataset, Plan, compile_plan, _execute
+from seocho.semantic_layer.verified_sql import (
+    Bound,
+    Dataset,
+    Plan,
+    Value,
+    compile_plan,
+    _execute,
+)
 
 AUTHOR = Scope("shop", "analyst", "orders", "demo")
 REVIEWER = replace(AUTHOR, subject="steward")
@@ -57,7 +66,7 @@ MODEL = Program(
 )
 
 
-def grant(scope):
+def grant(scope: Scope) -> Access:
     if scope not in (AUTHOR, REVIEWER):
         raise PermissionError("outside the example")
     return Access(
@@ -68,7 +77,7 @@ def grant(scope):
     )
 
 
-def propose(agent, *, corrected):
+def propose(agent: OntologyAgent, *, corrected: bool) -> str:
     terms = ("book market", "service market")
     if not corrected:
         terms = terms[::-1]
@@ -100,7 +109,7 @@ def propose(agent, *, corrected):
     )
 
 
-def seed(db):
+def seed(db: sqlite3.Connection) -> None:
     db.executescript("""
     CREATE TABLE orders(id INTEGER PRIMARY KEY, buyer INTEGER, recipient INTEGER);
     CREATE TABLE parties(id INTEGER PRIMARY KEY, office INTEGER);
@@ -118,7 +127,7 @@ def seed(db):
 
 
 @contextmanager
-def snapshot(db):
+def snapshot(db: sqlite3.Connection) -> Iterator[None]:
     if db.in_transaction:
         raise ValueError("commit fixture edits first")
     db.execute("PRAGMA query_only=ON")
@@ -130,7 +139,9 @@ def snapshot(db):
         db.execute("PRAGMA query_only=OFF")
 
 
-def compile_route(db, binding, pin, order_id, short):
+def compile_route(
+    db: sqlite3.Connection, binding: Binding, pin: str, order_id: int, short: bool
+) -> Bound:
     path = MODEL.resolve(binding.relation)
     if path.metric != binding.metric or binding.relation not in ROLES:
         raise ValueError("route changed since approval")
@@ -167,38 +178,38 @@ def compile_route(db, binding, pin, order_id, short):
 class Result:
     role: str
     path: tuple[str, ...]
-    proof: tuple
+    proof: tuple[Value, ...]
     sql: str
 
 
 class Demo:
     """One private connection, one thread. Any write invalidates both projections."""
 
-    def __init__(self):
+    def __init__(self) -> None:
         self.db = sqlite3.connect(":memory:")
         seed(self.db)
         self.agent = OntologyAgent(InMemoryJournal(), InMemoryGraph(), grant)
         self.agent.ontology.approve(REVIEWER, propose(self.agent, corrected=False))
-        self.built = None
+        self.built: tuple[str, int, int] | None = None
 
-    def close(self):
+    def close(self) -> None:
         self.db.close()
 
-    def approved(self, scope):
+    def approved(self, scope: Scope) -> Vocabulary:
         grant(scope).require("terms", "sales")
         vocab = self.agent.ontology.recall(scope, valid_at=AS_OF)
         if not vocab:
             raise PermissionError("no approved vocabulary")
         return vocab
 
-    def stamp(self, vocab):
+    def stamp(self, vocab: Vocabulary) -> tuple[str, int, int]:
         return (
             vocab.pin,
             self.db.total_changes,
             self.db.execute("PRAGMA schema_version").fetchone()[0],
         )
 
-    def refresh(self):
+    def refresh(self) -> None:
         vocab = self.approved(REVIEWER)
         # Stage all witnesses before replacing either role. The compiler checks
         # single-column primary keys and _execute rejects incomplete proofs.
@@ -225,7 +236,7 @@ class Demo:
                 )
         self.built = self.stamp(vocab)
 
-    def ask(self, scope, question):
+    def ask(self, scope: Scope, question: str) -> Result:
         vocab = self.approved(scope)
         match = vocab.parse(question)
         if not match:
@@ -245,7 +256,7 @@ class Demo:
             return Result(binding.relation, plan.paths[-1], proof, plan.sql)
 
 
-def demonstrate(output=None):
+def demonstrate(output: Path | None = None) -> None:
     with closing(Demo()) as demo:
         question = "book market for order 7"
         token = propose(demo.agent, corrected=True)

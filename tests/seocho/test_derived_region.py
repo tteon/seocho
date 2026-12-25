@@ -2,6 +2,7 @@
 
 from contextlib import closing
 from dataclasses import replace
+from pathlib import Path
 
 import pytest
 
@@ -18,7 +19,7 @@ BOOK = "book market for order 7"
 SERVICE = "service market for order 7"
 
 
-def test_approval_changes_role_and_invalidates_old_projection():
+def test_approval_changes_role_and_invalidates_old_projection() -> None:
     with closing(Demo()) as demo:
         demo.refresh()
         pending = propose(demo.agent, corrected=True)
@@ -39,7 +40,9 @@ def test_approval_changes_role_and_invalidates_old_projection():
 
 
 @pytest.mark.parametrize("country,region", [(42, 52), (43, 51)])
-def test_change_rechecks_the_witness_even_when_endpoint_is_unchanged(country, region):
+def test_change_rechecks_the_witness_even_when_endpoint_is_unchanged(
+    country: int, region: int
+) -> None:
     with closing(Demo()) as demo:
         demo.refresh()
         # Under the old glossary, service market follows the buyer.
@@ -53,7 +56,7 @@ def test_change_rechecks_the_witness_even_when_endpoint_is_unchanged(country, re
         assert demo.ask(AUTHOR, SERVICE).proof == current.proof
 
 
-def test_incomplete_or_foreign_paths_never_use_a_previous_result():
+def test_incomplete_or_foreign_paths_never_use_a_previous_result() -> None:
     with closing(Demo()) as demo:
         demo.refresh()
         with pytest.raises(PermissionError):
@@ -70,7 +73,7 @@ def test_incomplete_or_foreign_paths_never_use_a_previous_result():
         assert len(demo.ask(AUTHOR, SERVICE).path) == 5
 
 
-def test_review_graph_contains_both_plans(tmp_path):
+def test_review_graph_contains_both_plans(tmp_path: Path) -> None:
     path = tmp_path / "review.html"
     demonstrate(path)
     body = path.read_text(encoding="utf-8")

@@ -48,3 +48,34 @@ seocho traces --path traces/seocho.jsonl --graph-out run.html \
 Use the local metadata trace ID. Only spans with a span ID and matching explicit workspace ID or SEOCHO workspace hash appear. A linked remote ID alone cannot establish scope. Exchange spans expose sender, recipient and message type. Parent links need both endpoints. Raw prompts, rows and inferred memory reads are omitted. Name, tag and time filters still apply. Export uses every matching span before console sorting and display limits.
 
 Both paths create a private standalone HTML file. Labels, agent identifiers, plan previews and notes may be sensitive. Supply only material authorized for the intended reviewer. Hashed references may be linkable. Store and remove exports under your local retention policy.
+
+## Compare a derived country with the original lookup
+
+A retailer calls the buyer's region the *book market*. In this synthetic example,
+the original glossary assigns it to the recipient. A steward corrects the role
+before the host builds a shortcut.
+
+```sh
+uv run python -m examples.agent_memory.derived_region --graph region.html
+```
+
+Open the file and select the proof at the end of each path to compare the SQL
+and the ordered IDs. The two lookups should return the same complete witness.
+
+| Lookup | Relationships followed |
+| --- | --- |
+| Approved | Order → buyer → office → city → country → region |
+| Projected | Order proof → country → region |
+
+The projection stores party, office, city and country IDs per order and role.
+Its primary key represents the original order. The final region is still read
+from the country. Reducing the number of joins moves work into a separate build
+and costs storage. It does not guarantee lower latency.
+
+The example uses a private SQLite connection on one thread. A write, schema
+change or new vocabulary pin sends reads back through the full path until
+refresh. The host checks access on either path. For a shared store, use a
+transactionally consistent source revision and invalidate affected proofs on
+changes. SQLite connection counters cannot detect writes from other clients.
+The compiler requires functional links. A missing intermediate ID blocks
+projection, and a many-to-many relationship would need a different design.

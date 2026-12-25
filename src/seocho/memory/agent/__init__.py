@@ -11,6 +11,7 @@ from .types import (
     MetricResult,
     Scope,
 )
+from .approval import EvidenceApproval, EvidenceSnapshot
 from .journal import InMemoryJournal
 from .vocabulary import OntologyMemory, Term, Vocabulary, decode, encode
 from .working import WorkingMemory
@@ -30,6 +31,8 @@ __all__ = [
     "Binding",
     "FactInput",
     "EvidenceQuery",
+    "EvidenceApproval",
+    "EvidenceSnapshot",
     "MetricPlugin",
     "MetricRequest",
     "MetricResult",

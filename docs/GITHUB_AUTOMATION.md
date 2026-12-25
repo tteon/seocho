@@ -61,6 +61,10 @@ extras include mypy. New tests that cover the curated surface should be added to
 in the same PR as the behavior change; legacy/live-service tests stay outside
 Basic CI until their service dependencies and skip contracts are clean.
 
+The evidence approval test uses a temporary SQLite database and an HTTP
+recipient bound to loopback. It checks the jobs committed under each
+synthetic policy, including withdrawals that reach the recipient too late.
+
 Docs deployment repeats the in-repo docs quality checks before uploading a
 Pages artifact, so a docs source change cannot publish solely because the
 Astro build succeeds.

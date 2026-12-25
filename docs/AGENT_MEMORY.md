@@ -29,6 +29,69 @@ database, background worker or automatic conflict resolution. Its
 application code chooses to withhold stale answers. Remove the relationship
 or reverse its endpoints and the answer becomes unsupported.
 
+## Check an approval before a tool acts
+
+An order can still go north after the evidence for the original dispatch
+has been withdrawn. For applications that approve a job **on specific
+grounds**, a replacement justification requires a fresh job. If one of
+the original justifications still holds, an unrelated revision need not
+cancel the job.
+
+From a source checkout, run the [loopback example](../examples/agent_memory/revocation/)
+and open the new HTML file. Omit the flag for JSON on stdout.
+
+```bash
+uv run --locked --python 3.12 python -m examples.agent_memory.revocation --html dispatch.html
+```
+
+In **Same region, new approval**, compare VALUE with PROOF. VALUE lets
+the old job through alongside the new one. PROOF admits only the new job.
+Select **signature** and **destination** to keep one original pair.
+The revision check blocks the old job even though that pair survives.
+Then try **Late evidence notice**. The tool commits before learning about
+the withdrawal. Later publication cannot undo the effect.
+
+The page selects recorded scenarios. An in-memory ontology agent provides
+a supported answer. A local HTTP process stores snapshots, tickets and
+effects in temporary SQLite tables. The job list comes from reading the
+effects table after delivery. No model, API key or external service is needed.
+
+### Use the check in a host application
+
+```python
+from seocho.memory.agent import EvidenceApproval
+
+# The host supplies the supported answer and trusted snapshots.
+approval = EvidenceApproval(
+    answer,
+    approved_snapshot,
+    (frozenset({"scan@1", "location@1"}), frozenset({"signature@1", "destination@1"})),
+)
+# Check inside the transaction that records a first effect.
+allowed = approval.allows(current_snapshot)
+```
+
+Build each `EvidenceSnapshot` from trusted state. Bind the scope, action,
+resource, grant generation, value, versioned fact IDs, permission flag and
+conflict flag. The host determines which combinations justify the answer.
+The receipt identifies the read, but cannot authenticate that mapping or
+establish who approved the action. Never accept a policy, snapshot or
+approval from the worker. Give a replacement fact and a restored grant
+fresh identifiers, even when their text is unchanged.
+
+Approval construction rejects unsupported or mismatched answers and
+incomplete initial evidence. Rechecking requires the same scoped action,
+an active matching grant, an unconflicted matching value and at least one
+complete original set. Combining fragments of different sets fails.
+Choose another policy if the application permits substituting new evidence.
+
+The check is opt-in and does not change ordinary reads. It cannot close
+a race between checking and acting. The recipient must bind each ticket
+to a unique job, serialize snapshot changes with the first effect, and
+return the previous receipt on retry. The [example recipient](../examples/agent_memory/revocation/recipient.py)
+uses a single SQLite transaction for that local boundary. A remote system
+needs its own delivery, authorization and recovery protocol.
+
 ## What exists today
 
 | Responsibility | Existing surface | Boundary |

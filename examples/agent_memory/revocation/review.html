@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dispatch approvals · SEOCHO</title>
+<style>
+* { box-sizing: border-box }
+body { font: 16px/1.5 system-ui, sans-serif; color: #172d41; background: #f3f6f8; margin: auto; max-width: 68rem; padding: 4vw 3vw }
+header { border-top: 4px solid #155b85; padding-top: 1rem }
+small { color: #40596e; font-weight: 600 }
+h1 { font-size: clamp(1.6rem,4vw,2.5rem); letter-spacing: -.04em; margin: .3rem 0 }
+h2 { font-size: 1.12rem; margin: 0 0 .7rem }
+section, details { padding: clamp(.75rem,2vw,1.5rem); border: 1px solid #d6dfe5; border-radius: .75rem; margin-top: 1rem; background: white }
+select, button { font: inherit; color: #124666; background: white; border: 1px solid #8fa6b7; border-radius: .4rem; padding: .55rem; max-width: 100%; cursor: pointer }
+button[aria-pressed=true] { background: #124666; border-color: #124666; color: white }
+label { display: inline-block; margin: .25rem .75rem .25rem 0 }
+input { accent-color: #155b85 }
+main { display: grid; grid-template-columns: 1fr 1fr; gap: 0 1rem }
+main > section { min-width: 0 }
+table { width: 100%; border-collapse: collapse; text-align: left }
+th, td { border-bottom: 1px solid #d6dfe5; padding: .6rem .15rem }
+th { font-size: .85rem }
+td:last-child { font-weight: 600; color: #06645b }
+td.mismatch:last-child { color: #9d370d }
+ol { padding-left: 1.4rem; font-size: .92rem }
+li { padding: .35rem 0 .35rem .3rem }
+li::marker { color: #155b85; font-weight: bold }
+summary { cursor: pointer }
+pre { font-size: .85rem; white-space: pre-wrap; overflow-wrap: anywhere }
+@media(max-width: 50rem) { main { display: block } body { font-size: .93rem } }
+</style>
+<header>
+  <small>SEOCHO &nbsp; / &nbsp; AGENT MEMORY &nbsp; / &nbsp; OFFLINE REPLAY</small>
+  <h1>Can the old dispatch still run?</h1>
+  A reviewer approved NORTH on either a scan and location or a signature and destination.
+  Keep a complete original pair to reuse that approval.
+</header>
+<section>
+  <label for="case"><strong>Scenario</strong></label>
+  <select id="case"></select>
+  <p id="context"></p>
+  <strong>Explore surviving facts</strong> · Changing a fact selects a recorded withdrawal case.
+  <div id="facts"></div>
+</section>
+<main>
+  <section>
+    <h2>Committed jobs</h2>
+    <p id="expected"></p>
+    <table>
+      <thead><tr><th>Check</th><th>SQLite jobs</th><th>Policy</th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <p id="policy"></p>
+    <small>Select a check to see its events. “None” means no row was committed.</small>
+  </section>
+  <section aria-live="polite">
+    <h2 id="trace"></h2>
+    <ol id="events"></ol>
+    <small>Only published snapshots reach the tool. Concurrent replies are sorted for display.</small>
+  </section>
+</main>
+<details><summary>SEOCHO answer receipt and recorded events</summary><pre id="raw"></pre></details>
+<script>
+const data = /*RESULTS*/;
+const get = id => document.getElementById(id);
+const facts = ['scan', 'location', 'signature', 'destination'];
+const cases = {
+  fresh_pair: 'Same region, new approval', new_only: 'Same region, no new approval',
+  regrant: 'Permission restored', disabled: 'Permission withdrawn', conflict: 'Conflicting evidence',
+  lag_evidence: 'Late evidence notice', lag_grant: 'Late permission notice',
+  lost_reply: 'Lost reply after commit', race: 'Concurrent retries', restart_old: 'Old snapshot after restart'
+};
+const checks = {
+  HOST: 'Trust the original approval without a fresh check.',
+  REV: 'Require the entire snapshot version to be unchanged.',
+  VALUE: 'Check the current region, conflicts and permission generation.',
+  PROOF: 'Check the region, conflicts and permission generation, then require a complete original justification.'
+};
+const menu = get('case');
+let guard = 'PROOF';
+for (const key of new Set(data.rows.map(row => row.case))) {
+  menu.add(new Option(cases[key] || 'Surviving facts · ' + key.slice(5), key));
+}
+menu.value = 'fresh_pair';
+menu.onchange = render;
+const toggles = facts.map(name => {
+  const label = document.createElement('label');
+  const input = document.createElement('input');
+  input.type = 'checkbox';
+  input.onchange = () => {
+    menu.value = 'mask_' + toggles.map(t => Number(t.checked)).join('');
+    render();
+  };
+  label.append(input, name);
+  get('facts').append(label);
+  return input;
+});
+function describe(e) {
+  if (e.state) {
+    const s = e.state;
+    return 'Source v' + s.seq + ' · ' + (s.facts.join(' + ') || 'no facts') +
+      ' · ' + (s.value || 'no region') + ' · grant ' + s.grant +
+      (s.enabled ? '' : ' disabled') + (s.conflict ? ' · conflict' : '');
+  }
+  return [e.event, e.job, e.result, e.seq && 'v' + e.seq].filter(Boolean).join(' · ');
+}
+function jobs(list) { return list.join(' + ') || 'None'; }
+function render() {
+  const rows = data.rows.filter(r => r.case === menu.value);
+  const selected = rows.find(r => r.arm === guard);
+  const sources = selected.events.filter(e => e.state);
+  const last = sources[sources.length - 1].state;
+  get('context').textContent = menu.value.startsWith('lag_')
+    ? 'The withdrawal reaches the tool after delivery. Compare source and tool versions.'
+    : 'Final source facts · ' + (last.facts.join(', ') || 'none') + '. Region · ' + (last.value || 'unknown') + '.';
+  toggles.forEach((t, i) => { t.checked = last.facts.includes(facts[i]); });
+  get('expected').textContent = 'Expected under the original approval policy · ' + jobs(selected.expected);
+  get('rows').replaceChildren();
+  for (const row of rows) {
+    const tr = get('rows').insertRow();
+    const button = document.createElement('button');
+    button.textContent = row.arm;
+    button.setAttribute('aria-pressed', String(row === selected));
+    button.onclick = () => { guard = row.arm; render(); get('rows').querySelector('[aria-pressed=true]').focus(); };
+    tr.insertCell().append(button);
+    tr.insertCell().textContent = jobs(row.actual);
+    const result = tr.insertCell();
+    const match = jobs(row.expected) === jobs(row.actual);
+    result.textContent = match ? 'Match' : 'Mismatch';
+    result.classList.toggle('mismatch', !match);
+  }
+  get('policy').textContent = checks[guard];
+  get('trace').textContent = guard + ' · event order';
+  get('events').replaceChildren();
+  for (const event of selected.events) {
+    const item = document.createElement('li');
+    item.textContent = describe(event);
+    get('events').append(item);
+  }
+  const {answer, refs, workspace_id} = data;
+  get('raw').textContent = JSON.stringify({answer, refs, workspace_id, selected}, null, 2);
+}
+render();
+</script>
+</html>

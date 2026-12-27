@@ -7,8 +7,10 @@ import threading
 from seocho.ontology.oxigraph import OxigraphReadModelClient
 
 
-def test_unix_socket_client_returns_typed_term_result(tmp_path):
-    socket_path = str(tmp_path / "oxigraph.sock")
+def test_unix_socket_client_returns_typed_term_result(tmp_path, monkeypatch):
+    # A full pytest temp path can exceed the platform's Unix socket path limit.
+    monkeypatch.chdir(tmp_path)
+    socket_path = "oxigraph.sock"
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     listener.bind(socket_path)
     listener.listen(1)

@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 from collections.abc import Mapping, Sequence
 
-from .eval.semantic_scorecard import score_semantic_utility
+from .eval.semantic_scorecard import has_support_assessment, score_semantic_utility
 from .run_evidence import SCHEMA
 from .run_outcomes import query_state
 
@@ -100,14 +100,17 @@ def _metrics(report: Mapping[str, Any]) -> dict[str, float | None]:
         metrics[f"agent.{state}_count"] = float(
             sum(query_state(q) == state for q in queries)
         )
-    observation_keys = {
-        "agent.evidence_available_rate": "selected_triple_count",
-        "agent.mean_evidence_coverage": "coverage",
-        "agent.missing_slots_per_question": "missing_slots",
-    }
-    for metric, field in observation_keys.items():
-        if not queries or not all(field in q for q in queries):
+    # The scorecard averages available samples. A matched run comparison
+    # needs observations for the full question set, including measured zeros.
+    for metric, field in (
+        ("agent.evidence_available_rate", "selected_triple_count"),
+        ("agent.mean_evidence_coverage", "coverage"),
+        ("agent.mean_latency_s", "latency_s"),
+    ):
+        if not queries or any(_number(q.get(field)) is None for q in queries):
             metrics[metric] = None
+    if not queries or any(q.get("missing_slots") is None for q in queries):
+        metrics["agent.missing_slots_per_question"] = None
     if report.get("indexing") is None:
         for metric in list(metrics):
             if metric.startswith("indexing."):
@@ -121,6 +124,12 @@ def _metrics(report: Mapping[str, Any]) -> dict[str, float | None]:
         }
     )
     return metrics
+
+
+def _assessed_ids(queries: Mapping[str, dict[str, Any]]) -> set[str]:
+    # Support is conditional on assessment, so even equal counts may refer
+    # to different questions.
+    return {key for key, q in queries.items() if has_support_assessment(q)}
 
 
 def compare_runs(
@@ -215,7 +224,10 @@ def compare_runs(
             round(a - b, 6) if comparable and a is not None and b is not None else None
         )
         interpretation = "descriptive delta; no automatic quality verdict"
-        if "latency" in name:
+        if name == "agent.supported_rate" and _assessed_ids(lq) != _assessed_ids(rq):
+            delta = None
+            interpretation = "support assessed on different question IDs"
+        elif "latency" in name:
             interpretation = "observed wall time; external conditions unverified, not a performance claim"
         elif "reference_contains" in name:
             interpretation = "literal reference containment proxy, not answer accuracy"

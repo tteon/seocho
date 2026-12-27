@@ -279,6 +279,92 @@ def test_preflight_checks_actual_database_and_closes_on_failure(
     assert "embedded" not in check.fix
 
 
+def _two_questions(tmp_path: Path) -> tuple[dict, dict]:
+    payload = _write_fixture(tmp_path)
+    payload["questions"].append("Where is Acme?")
+    spec = parse_run_spec(payload, source_path=str(tmp_path / "run.yaml"))
+    before, after = _report(spec), _report(spec)
+    for report in (before, after):
+        report["run"]["question_count"] = 2
+        report["queries"][0].update(latency_s=0.0, coverage=0.0)
+        report["queries"].append(
+            {
+                "id": "2",
+                "question": spec.questions[1].question,
+                "answer": "Here",
+                "latency_s": 8.0,
+                "coverage": 1.0,
+            }
+        )
+    return before, after
+
+
+@pytest.mark.parametrize(
+    "field,metric",
+    [
+        ("latency_s", "mean_latency_s"),
+        ("coverage", "mean_evidence_coverage"),
+    ],
+)
+@pytest.mark.parametrize("value", [None, False, float("nan"), "8"])
+def test_incomplete_observation_is_not_a_faster_or_better_run(
+    tmp_path: Path, field: str, metric: str, value: object
+) -> None:
+    before, after = _two_questions(tmp_path)
+    after["queries"][1][field] = value
+    result = compare_runs(before, after)
+    assert result["matched_questions"] == 2
+    observed = result["metrics"]["agent." + metric]
+    assert observed["baseline"] == (4.0 if field == "latency_s" else 0.5)
+    assert observed["candidate"] is None
+    assert observed["delta"] is None
+    assert result["metrics"]["agent.answered_rate"]["delta"] == 0.0
+
+
+def test_missing_latency_preserves_skipped_transition(tmp_path: Path) -> None:
+    before, after = _two_questions(tmp_path)
+    del after["queries"][1]["latency_s"]
+    after["queries"][1].update(skipped=True, answer="")
+    result = compare_runs(before, after)
+    assert result["metrics"]["agent.mean_latency_s"]["delta"] is None
+    assert result["metrics"]["agent.skipped_count"]["delta"] == 1
+    assert result["questions"][1]["transition"] == "answered -> skipped"
+
+
+def test_null_telemetry_is_not_a_measured_zero(tmp_path: Path) -> None:
+    before, after = _two_questions(tmp_path)
+    for record in before["queries"] + after["queries"]:
+        record.update(
+            selected_triple_count=0, missing_slots=[], support_status="supported"
+        )
+    after["queries"][1].update(
+        selected_triple_count=None, missing_slots=None, support_status=None
+    )
+    metrics = compare_runs(before, after)["metrics"]
+    for metric in ("agent.evidence_available_rate", "agent.missing_slots_per_question"):
+        assert metrics[metric]["baseline"] == 0
+        assert metrics[metric]["candidate"] is None
+    assert metrics["agent.assessed_questions"]["candidate"] == 1
+    assert metrics["agent.supported_rate"]["candidate"] == 1
+    assert metrics["agent.supported_rate"]["delta"] is None
+
+
+def test_support_delta_requires_same_assessed_ids(tmp_path: Path) -> None:
+    before, after = _two_questions(tmp_path)
+    before["queries"][0]["support_status"] = "supported"
+    after["queries"][1]["support_status"] = "unsupported"
+    result = compare_runs(before, after)
+    support = result["metrics"]["agent.supported_rate"]
+    assert support["baseline"] == 1 and support["candidate"] == 0
+    assert support["delta"] is None
+    assert result["metrics"]["agent.assessed_questions"]["delta"] == 0
+    after["queries"][0]["support_status"] = after["queries"][1].pop("support_status")
+    after["queries"].reverse()
+    result = compare_runs(before, after)
+    assert result["metrics"]["agent.supported_rate"]["delta"] == -1
+    assert result["metrics"]["agent.mean_latency_s"]["delta"] == 0.0
+
+
 def test_unknown_evidence_metrics_stay_unavailable(tmp_path: Path) -> None:
     report = _report(_spec(tmp_path))
     result = compare_runs(report, report)

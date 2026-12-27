@@ -170,7 +170,12 @@ is rejected. Comparison outputs always require a new directory.
 
 Matched reports show descriptive differences in indexing failures, answer/empty
 rates, support/evidence proxies and recorded wall time. Missing evidence or
-usage/cost data stays unavailable. There is no automatic "SEOCHO improved"
+usage/cost data stays unavailable. In a saved-run comparison, mean latency
+and mean coverage require a finite observation for every question. A measured
+zero counts. If one question lacks a timing, other metrics and the question
+transitions remain available. The support rate describes assessed questions
+only. Its delta requires the same assessed IDs on both sides.
+There is no automatic "SEOCHO improved"
 verdict. The receipt cannot prove initial graph identity, provider revision,
 hardware, cache state, warmup, or external service versions. Record these separately
 for live experiments; use held-out references or blinded judging for grounded

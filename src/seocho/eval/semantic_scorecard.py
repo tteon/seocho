@@ -47,6 +47,12 @@ class SemanticUtilityScorecard:
         return result
 
 
+def has_support_assessment(record: Mapping[str, Any]) -> bool:
+    """Count only recorded support labels in the assessed-question denominator."""
+    status = record.get("support_status")
+    return isinstance(status, str) and bool(status.strip())
+
+
 def score_semantic_utility(
     indexing: Mapping[str, Any] | None,
     queries: Sequence[Mapping[str, Any]] | None,
@@ -64,7 +70,7 @@ def score_semantic_utility(
     nodes, relationships = int(indexing.get("total_nodes", 0) or 0), int(indexing.get("total_relationships", 0) or 0)
     attempted = max(found, indexed + failed)
     answered = [r for r in records if not r.get("error") and not r.get("empty") and not r.get("skipped") and _normalise(r.get("answer"))]
-    assessed = [r for r in records if str(r.get("support_status", "")).strip()]
+    assessed = [r for r in records if has_support_assessment(r)]
     supported = [r for r in assessed if str(r.get("support_status", "")).casefold() == "supported"]
     evidence = [r for r in records if int(r.get("selected_triple_count", 0) or 0) > 0]
     coverage = [v for r in records if (v := _number(r.get("coverage"))) is not None]

@@ -95,6 +95,7 @@ dev = [
     "numpy",
     "openai",
     "openai-agents",
+    "opentelemetry-sdk",
     "pandas",
     "pyarrow",
     "pydantic>=2.0",

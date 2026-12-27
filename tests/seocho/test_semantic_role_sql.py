@@ -19,6 +19,75 @@ from seocho.semantic_layer.role_sql import (
 )
 
 
+@pytest.mark.parametrize(
+    ("parent", "child", "declaration", "key", "expected"),
+    [
+        (
+            "NOCASE",
+            "BINARY",
+            ", FOREIGN KEY(buyer) REFERENCES Customers(ID)",
+            "ACME",
+            19,
+        ),
+        ("NOCASE", "BINARY", ", FOREIGN KEY(buyer) REFERENCES customers", "ACME", 19),
+        (
+            "BINARY",
+            "NOCASE",
+            ", FOREIGN KEY(buyer) REFERENCES customers(id)",
+            "acme",
+            19,
+        ),
+        # A catalog role alone still uses the source column's comparison.
+        ("NOCASE", "BINARY", "", "ACME", 7),
+        # Matching only the first component does not establish the role either.
+        (
+            "NOCASE",
+            "BINARY",
+            ", FOREIGN KEY(buyer, tag) REFERENCES customers(id, segment)",
+            "ACME",
+            7,
+        ),
+    ],
+)
+def test_sqlite_parent_collation_for_declared_roles(
+    parent: str, child: str, declaration: str, key: str, expected: int
+) -> None:
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript(f"""
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE customers(id TEXT COLLATE {parent} PRIMARY KEY,
+                region TEXT, segment TEXT, UNIQUE(id, segment));
+            CREATE TABLE orders(
+                id INTEGER PRIMARY KEY, buyer TEXT COLLATE {child},
+                amount INTEGER, tag TEXT DEFAULT 'SMB' {declaration}
+            );
+            INSERT INTO customers VALUES ('acme', 'East', 'SMB'), ('base', 'East', 'SMB');
+            INSERT INTO orders(id,buyer,amount) VALUES (1, '{key}', 12), (2, 'base', 7);
+        """)
+        if parent == "BINARY":
+            db.execute("INSERT INTO customers VALUES ('ACME', 'West', 'SMB')")
+        assert not db.execute("PRAGMA foreign_key_check").fetchall()
+        cat = Catalog(
+            "v1",
+            {"buyer": Edge("orders", "buyer", "customers", "id")},
+            {
+                "region": Field("customers", "region", ("buyer",), "TEXT", "directory"),
+                "segment": Field(
+                    "customers", "segment", ("buyer",), "TEXT", "directory"
+                ),
+            },
+            {"total": Sum("orders", "id", "amount", "USD", "sales")},
+        )
+        plan = GroupSum("v1", "total", "USD", "region", "segment", "SMB")
+        compiled = compile_sum(db, cat, plan)
+        assert db.execute(compiled.sql, compiled.args).fetchall() == [
+            ("East", expected)
+        ]
+    finally:
+        db.close()
+
+
 def test_role_join_and_rejection() -> None:
     db = sqlite3.connect(":memory:")
     db.executescript("""

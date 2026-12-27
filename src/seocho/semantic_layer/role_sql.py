@@ -118,6 +118,8 @@ def _bind_fields(
     sqltype: Callable[[str, str], str],
     namespace: Literal["main", "public"],
     require_target: Callable[[str, str | tuple[str, ...]], None] | None = None,
+    *,
+    declared_fk: Callable[[Edge], bool] | None = None,
 ) -> tuple[tuple[str, ...], list[str], tuple[tuple[str, ...], ...]]:
     # Only identical role prefixes reuse aliases. Preserve co-occurrence before dedup.
     nodes: dict[tuple[str, ...], tuple[str, str]] = {(): ("a0", base)}
@@ -162,8 +164,12 @@ def _bind_fields(
                     raise Clarify("join type")
                 left = f"{alias}.{ident(key)}"
                 right = f"{nxt}.{ident(ref)}"
-                if require_target and namespace == "main":
-                    # SQLite chooses the collation of the left column.
+                if namespace == "main" and (
+                    require_target is not None
+                    or (declared_fk and isinstance(edge, Edge) and declared_fk(edge))
+                ):
+                    # SQLite checks the parent collation for foreign keys.
+                    # In a join the left column supplies the collation.
                     left, right = right, left
                 conditions.append(f"{left} = {right}")
             joins.append(
@@ -215,6 +221,29 @@ def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compile
             raise Clarify("unbound column")
         return schemas[table][col][0]
 
+    def declared_fk(edge: Edge) -> bool:
+        # A catalog role can also point into a history table without a FK.
+        # Keep its source comparison unless the whole declaration matches.
+        rows = db.execute(
+            f"PRAGMA main.foreign_key_list({ident(edge.source)})"
+        ).fetchall()
+        composite = {row[0] for row in rows if row[1] > 0}
+        for key_id, _, target, source_col, target_col, *_ in rows:
+            if (
+                key_id in composite
+                or target.lower() != edge.target.lower()
+                or source_col.lower() != edge.key.lower()
+            ):
+                continue
+            if target_col is None:
+                # REFERENCES table without a column list names the primary key.
+                primary = [n for n, (_, pk) in schemas[edge.target].items() if pk]
+                if primary == [edge.ref]:
+                    return True
+            elif target_col.lower() == edge.ref.lower():
+                return True
+        return False
+
     base = metric.table
     if sqltype(base, metric.column) != "INTEGER":
         raise Clarify("expected integral measure")
@@ -231,7 +260,9 @@ def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compile
         f"SELECT 1 FROM main.{ident(base)} WHERE typeof({ident(metric.column)}) <> 'integer' LIMIT 1"
     ).fetchone():
         raise Clarify("non-integral or null measure")
-    (group, where), joins, paths = _bind_fields(cat, base, (dim, cond), sqltype, "main")
+    (group, where), joins, paths = _bind_fields(
+        cat, base, (dim, cond), sqltype, "main", declared_fk=declared_fk
+    )
     sql = (
         f"WITH facts AS (SELECT DISTINCT a0.{ident(metric.key)} AS fact_id, "
         f"{group} AS dimension, a0.{ident(metric.column)} AS amount "

@@ -206,3 +206,42 @@ def exercise_agent(plugin: RoleMetric, scope: Scope) -> None:
     assert a.ask(scope, question).value == '[["EAST",250]]'
     grant = replace(grant, sources=frozenset({"schema"}))
     assert a.ask(scope, question).status == "unsupported"
+
+
+@pytest.mark.parametrize(
+    ("collation", "second_id"),
+    [("BINARY", "S1"), ("NOCASE", "S1"), ("RTRIM", "s1 ")],
+)
+def test_distinct_orders_survive_column_collation(
+    collation: str, second_id: str
+) -> None:
+    db = sqlite3.connect(":memory:")
+    try:
+        db.executescript(f"""
+            CREATE TABLE orders(
+                id TEXT COLLATE {collation}, buyer INTEGER, amount INTEGER,
+                PRIMARY KEY (id COLLATE BINARY)
+            );
+            CREATE TABLE customers(id INTEGER, region TEXT COLLATE NOCASE, segment TEXT);
+            INSERT INTO customers VALUES (1,'North','SMB'), (1,'North','SMB'),
+                                         (2,'north','SMB'), (2,'north','SMB');
+        """)
+        db.executemany(
+            "INSERT INTO orders VALUES (?, ?, 12)", [("s1", 1), (second_id, 2)]
+        )
+        catalog = Catalog(
+            "v1",
+            {"buyer": Edge("orders", "buyer", "customers", "id")},
+            {
+                name: Field("customers", name, ("buyer",), "TEXT", "customer-history")
+                for name in ("region", "segment")
+            },
+            {"total": Sum("orders", "id", "amount", "USD", "book")},
+        )
+        plan = GroupSum("v1", "total", "USD", "region", "segment", "SMB")
+        compiled = compile_sum(db, catalog, plan)
+        rows = db.execute(compiled.sql, compiled.args).fetchall()
+        # Keep both order IDs, collapse repeated versions and group regions as declared.
+        assert [(region.lower(), total) for region, total in rows] == [("north", 24)]
+    finally:
+        db.close()

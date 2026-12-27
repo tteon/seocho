@@ -232,8 +232,10 @@ def compile_sum(db: sqlite3.Connection, cat: Catalog, plan: GroupSum) -> Compile
     ).fetchone():
         raise Clarify("non-integral or null measure")
     (group, where), joins, paths = _bind_fields(cat, base, (dim, cond), sqltype, "main")
+    # The PK index can distinguish text IDs that the column collation
+    # considers equal. Compare the stored IDs exactly when removing join copies.
     sql = (
-        f"WITH facts AS (SELECT DISTINCT a0.{ident(metric.key)} AS fact_id, "
+        f"WITH facts AS (SELECT DISTINCT a0.{ident(metric.key)} COLLATE BINARY AS fact_id, "
         f"{group} AS dimension, a0.{ident(metric.column)} AS amount "
         f"FROM main.{ident(base)} AS a0 "
         + " ".join(joins)

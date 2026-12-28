@@ -77,13 +77,19 @@ class VectorStore(ABC):
         """Return the number of active documents in the index."""
 
 
-def _normalize_vectors(vectors: Any) -> Any:
+def _embedding_matrix(vectors: Sequence[Sequence[float]], expected: int) -> Any:
+    """Check the actual float32 values before replacing an existing document."""
     import numpy as np
 
-    matrix = np.array(vectors, dtype=np.float32)
-    norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-    norms[norms == 0] = 1
-    return matrix / norms
+    if len(vectors) != expected:
+        raise ValueError(f"Expected {expected} embeddings, received {len(vectors)}")
+    with np.errstate(over="ignore"):
+        matrix = np.asarray(vectors, dtype=np.float32)
+    if matrix.ndim != 2 or not matrix.shape[1]:
+        raise ValueError("Expected one nonempty embedding vector per input")
+    if not np.isfinite(matrix).all():
+        raise ValueError("Embedding values must be finite in float32")
+    return matrix
 
 
 class FAISSVectorStore(VectorStore):
@@ -125,7 +131,13 @@ class FAISSVectorStore(VectorStore):
         self._tombstones = 0
 
     def _embed(self, texts: Sequence[str]) -> Any:
-        return _normalize_vectors(self._embedding_backend.embed(texts, model=self._model))
+        import numpy as np
+
+        vectors = self._embedding_backend.embed(texts, model=self._model)
+        matrix = _embedding_matrix(vectors, len(texts))
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        norms[norms == 0] = 1
+        return matrix / norms
 
     def _ensure_dimension(self, vectors: Any) -> None:
         """Validate embedding width against the index, adopting the first
@@ -153,41 +165,30 @@ class FAISSVectorStore(VectorStore):
         *,
         metadata: Optional[Dict[str, Any]] = None,
     ) -> None:
-        if doc_id in self._id_to_idx:
-            self.delete(doc_id)
-
-        vectors = self._embed([text])
-        self._ensure_dimension(vectors)
-        idx = len(self._docs)
-        self._index.add(vectors)
-        self._docs.append({"id": doc_id, "text": text, "metadata": metadata or {}})
-        self._id_to_idx[doc_id] = idx
+        self.add_batch([{"id": doc_id, "text": text, "metadata": metadata or {}}])
 
     def add_batch(self, items: Sequence[Dict[str, Any]]) -> int:
         if not items:
             return 0
 
-        for item in items:
-            doc_id = str(item["id"])
-            if doc_id in self._id_to_idx:
-                self.delete(doc_id)
-
-        texts = [str(item["text"]) for item in items]
-        vectors = self._embed(texts)
+        docs: List[Dict[str, Any]] = [
+            {
+                "id": str(item["id"]),
+                "text": str(item["text"]),
+                "metadata": dict(item.get("metadata", {})),
+            }
+            for item in items
+        ]
+        vectors = self._embed([doc["text"] for doc in docs])
         self._ensure_dimension(vectors)
         start_idx = len(self._docs)
         self._index.add(vectors)
-
-        for offset, item in enumerate(items):
-            doc_id = str(item["id"])
-            self._docs.append(
-                {
-                    "id": doc_id,
-                    "text": str(item["text"]),
-                    "metadata": dict(item.get("metadata", {})),
-                }
-            )
-            self._id_to_idx[doc_id] = start_idx + offset
+        for doc in docs:
+            if doc["id"] in self._id_to_idx:
+                self.delete(doc["id"])
+        self._docs.extend(docs)
+        for offset, doc in enumerate(docs):
+            self._id_to_idx[doc["id"]] = start_idx + offset
 
         return len(items)
 
@@ -309,14 +310,21 @@ class LanceDBVectorStore(VectorStore):
         return self._embedding_backend.embed(texts, model=self._model)
 
     def _serialize_rows(self, items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
-        vectors = self._embed([str(item["text"]) for item in items])
+        vectors = _embedding_matrix(self._embed([str(item["text"]) for item in items]), len(items))
+        schema = getattr(self._table, "schema", None)
+        if schema is not None:
+            width = getattr(schema.field("vector").type, "list_size", None)
+            if width is not None and vectors.shape[1] != width:
+                raise ValueError(
+                    f"Embedding dimension mismatch: expected {width}, received {vectors.shape[1]}"
+                )
         rows: List[Dict[str, Any]] = []
-        for item, vector in zip(items, vectors):
+        for item, vector in zip(items, vectors, strict=True):
             rows.append(
                 {
                     "id": str(item["id"]),
                     "text": str(item["text"]),
-                    "vector": vector,
+                    "vector": vector.tolist(),
                     "metadata": json.dumps(item.get("metadata", {}), ensure_ascii=False),
                 }
             )
@@ -362,11 +370,11 @@ class LanceDBVectorStore(VectorStore):
         if not items:
             return 0
 
-        if self._table is not None:
-            for item in items:
-                self.delete(str(item["id"]))
-
         rows = self._serialize_rows(items)
+        if self._table is not None:
+            for row in rows:
+                self.delete(row["id"])
+
         table, created = self._ensure_table(rows)
         if not created:
             table.add(rows)

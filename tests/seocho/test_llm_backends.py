@@ -1032,3 +1032,29 @@ def test_non_json_400_still_walks_strip_ladder():
     )
     assert result.json() == {"ok": True}
     assert "response_format" not in calls[-1]
+
+
+@pytest.mark.parametrize("indices", [[0], [0, 1, 2], [0, 0], [0, 2], [-1, 0], [0, True]])
+def test_embedding_indices_must_cover_each_input_once(
+    fake_openai: None, monkeypatch: pytest.MonkeyPatch, indices: list[int],
+) -> None:
+    backend = create_embedding_backend(provider="openai", api_key="fake")
+    data = [SimpleNamespace(index=i, embedding=[float(i)]) for i in indices]
+    monkeypatch.setattr(backend._client.embeddings, "create", lambda **kw: SimpleNamespace(data=data))
+
+    with pytest.raises(ValueError, match="embedding indices"):
+        backend.embed(["a", "b"])
+
+
+def test_embeddings_reorder_within_each_request(
+    fake_openai: None, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("seocho.store.llm._EMBED_MAX_BATCH", 2)
+    backend = create_embedding_backend(provider="openai", api_key="fake")
+
+    def create(*, model: str, input: list[str]) -> SimpleNamespace:
+        data = [SimpleNamespace(index=i, embedding=[float(x)]) for i, x in enumerate(input)]
+        return SimpleNamespace(data=data[::-1])
+
+    monkeypatch.setattr(backend._client.embeddings, "create", create)
+    assert backend.embed(["10", "11", "12", "13", "14"]) == [[10.0], [11.0], [12.0], [13.0], [14.0]]

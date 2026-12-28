@@ -105,6 +105,7 @@ uv run pytest \
   tests/seocho/test_indexing_fallback_honesty.py \
   tests/seocho/test_provider_timeout_defaults.py \
   tests/seocho/test_faiss_vector_store.py \
+  tests/seocho/test_vector_replacement.py \
   tests/seocho/test_faiss_delete.py \
   tests/seocho/test_delete_source_vectors.py \
   tests/seocho/test_llm_backends.py \

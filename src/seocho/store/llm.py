@@ -172,7 +172,11 @@ def _embed_in_batches(client: Any, model: str, texts: Sequence[str]) -> List[Lis
         if not batch:
             continue
         response = client.embeddings.create(model=model, input=batch)
+        if any(type(item.index) is not int for item in response.data):
+            raise ValueError("Expected integer embedding indices")
         ordered = sorted(response.data, key=lambda item: item.index)
+        if len(ordered) != len(batch) or any(item.index != i for i, item in enumerate(ordered)):
+            raise ValueError("Expected embedding indices to cover each input exactly once")
         out.extend(list(item.embedding) for item in ordered)
     return out
 

@@ -1,0 +1,15 @@
+@prefix rr: <http://www.w3.org/ns/r2rml#> .
+@prefix ex: <http://example.org/> .
+
+ex:Dispatch rr:logicalTable [ rr:tableName "dispatch_2025" ] ;
+    rr:subjectMap [ rr:template "http://example.org/shipment/{id}" ] ;
+    rr:predicateObjectMap [
+        rr:predicate ex:shippedFrom ;
+        rr:objectMap [
+            rr:parentTriplesMap ex:Site ;
+            rr:joinCondition [ rr:child "site_id" ; rr:parent "id" ]
+        ]
+    ] .
+
+ex:Site rr:logicalTable [ rr:tableName "sites" ] ;
+    rr:subjectMap [ rr:template "http://example.org/site/{id}" ] .

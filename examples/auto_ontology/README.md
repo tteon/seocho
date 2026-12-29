@@ -142,6 +142,42 @@ export. `UNVERIFIED_FK` is expected without a database connection. The
 covers key checks, binding and invalidation. Use trusted local inputs.
 The JSON can expose private schema details.
 
+### Check one saved calculation
+
+A path can still match after an analyst changes integer division to
+fractional division. The path check covers relationships. To check a
+calculation too, keep the exact native YAML submitted to AO. A later
+conversion can produce different SQL.
+
+Obtain a fresh authorized export and have the operator pair the two
+custom analysis IDs. AO can assign a new ID on import. Use the same
+workspace, a single database and the same source model revision. In the
+environment above, for an orders model, run the following command.
+
+```bash
+PYTHONPATH="$AO_ROOT:$PWD/src" "$AO_ROOT/.venv/bin/python" \
+  examples/audit_ossie_import.py orders.yaml orders orders order_id \
+  --converted submitted.yaml --exported current.yaml \
+  --analysis-ids "$SUBMITTED_ANALYSIS_ID" "$SAVED_ANALYSIS_ID"
+```
+
+`--converted` uses the retained document in place of a new conversion.
+The optional ID check compares SQL text ignoring outer whitespace and the
+set of columns declared in `sql_column_is`. It resolves IDs separately to
+database, schema, table and column names. Column order can change.
+
+| `analysis_check` | Next step |
+| --- | --- |
+| `MATCHED_TEXT_AND_COLUMNS` | Inspect the normal relationship result. |
+| `SQL_CHANGED` | Review the saved statement, including any formatting edits. |
+| `COLUMNS_CHANGED` | Reconcile the declared column references. |
+| `UNVERIFIED` | Check missing or ambiguous analysis and column IDs. |
+
+The last three outcomes exit 1 without a candidate path or SQL. The check
+does not execute the statement, verify the completeness of its declared
+inputs, inspect views or grant permission to reuse a report. A matching
+statement can still behave differently on another engine.
+
 ## Use a reviewed relationship
 
 A host can map verified single-key relationships from its current export

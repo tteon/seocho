@@ -2,6 +2,8 @@
 
 from copy import deepcopy
 from dataclasses import replace
+from pathlib import Path
+from runpy import run_path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -824,3 +826,61 @@ def test_named_constraints_cannot_supply_partial_or_spliced_evidence() -> None:
     projection["data_layer"]["foreign_keys"] = [left, right]
     finding = ImportAudit(single, projection, db=database(), **SCOPE).inspect(CITY)
     assert "MISSING_PHYSICAL_FK" in finding.candidates[0][0].flags
+
+
+EXAMPLE = Path(__file__).resolve().parents[2] / "examples/audit_ossie_import.py"
+
+
+def test_analysis_readback_is_separate_from_path_approval() -> None:
+    compare = run_path(str(EXAMPLE))["compare_analysis"]
+    source, submitted = documents()
+    sql = "SELECT COUNT(id) * 1e0 / COUNT(DISTINCT buyer) FROM orders"
+    submitted["semantic_layer"]["custom_analyses"] = [
+        dict(id="ratio", sql=sql, sql_column_is=["orders.id", "orders.buyer"])
+    ]
+    live = deepcopy(submitted)
+    analyses = live["semantic_layer"]["custom_analyses"]
+    saved = analyses[0]
+    saved.update(id="live", sql=sql.replace(" * 1e0", ""))
+    # A path check cannot attest to a calculation made on the same columns.
+    audit = ImportAudit(source, submitted, exported=live, **SCOPE)
+    assert not audit.projection_changed
+    assert compare(submitted, live, "ratio", "live") == "SQL_CHANGED"
+    assert compare(submitted, live, "ratio", "ratio") == "UNVERIFIED"
+
+    # The export may renumber IDs and reorder dependencies.
+    db = live["data_layer"]["databases"][0]
+    db["schemas"][0]["tables"][0]["columns"][0]["id"] = "new-id"
+    saved.update(sql="  " + sql + "\n", sql_column_is=["orders.buyer", "new-id"])
+    assert compare(submitted, live, "ratio", "live") == "MATCHED_TEXT_AND_COLUMNS"
+    saved["sql_column_is"] = ["new-id", "orders.billing"]
+    assert compare(submitted, live, "ratio", "live") == "COLUMNS_CHANGED"
+    for refs in ([], ["unknown"], ["new-id", "new-id"]):
+        saved["sql_column_is"] = refs
+        assert compare(submitted, live, "ratio", "live") == "UNVERIFIED"
+    saved["sql_column_is"] = ["new-id", "orders.buyer"]
+    saved["sql"] = " "
+    assert compare(submitted, live, "ratio", "live") == "UNVERIFIED"
+    saved["sql"] = sql
+    other = dict(saved, id="unrelated", sql="SELECT 2")
+    analyses.append(other)
+    assert compare(submitted, live, "ratio", "live") == "MATCHED_TEXT_AND_COLUMNS"
+    live["data_layer"]["databases"].append(deepcopy(db))
+    assert compare(submitted, live, "ratio", "live") == "UNVERIFIED"
+    live["data_layer"]["databases"].pop()
+    analyses.append(deepcopy(saved))
+    assert compare(submitted, live, "ratio", "live") == "UNVERIFIED"
+
+
+@pytest.mark.parametrize("flag", ["--converted", "--exported"])
+def test_analysis_check_requires_both_snapshots(
+    flag: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["audit", "model", "orders", "customers", "city", flag, "native"]
+    monkeypatch.setattr("sys.argv", [*args, "--analysis-ids", "ratio", "live"])
+    with pytest.raises(SystemExit) as exc:
+        run_path(str(EXAMPLE), run_name="__main__")
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert "requires --converted and --exported" in captured.err
+    assert not captured.out

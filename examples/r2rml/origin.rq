@@ -1,0 +1,4 @@
+PREFIX ex: <http://example.org/>
+SELECT ?shipment ?site WHERE {
+  ?shipment ex:shippedFrom ?site .
+}

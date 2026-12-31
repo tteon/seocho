@@ -915,6 +915,24 @@ worth 100 by `id` to two matching versions would count 200. The compiler
 must reject this target before execution. A row cap does not bound intermediate work or bytes.
 
 The host owns catalog versioning, evidence currency and DB identity.
+
+A reader can still get a different group after a database migration.
+In the [SQLite example](../examples/agent_memory/report_schema.py), both
+`origin` and `destination` lead to `sites`. Ask which role to use before
+approval. The router checks that the approved origin still uses the same
+join key. But even with that key intact, changing `sites.segment` to
+`COLLATE NOCASE` lets `SMALL` match the approved filter `small`.
+
+Run `uv run python examples/agent_memory/report_schema.py`. At approval the
+host privately pairs the review key with a digest of the two table definitions.
+It checks the demo reader's access before reading the schema and compares
+the digest in the same transaction as report execution. A row refresh
+or an unrelated table can pass. A changed definition requires a fresh review.
+This conservative example covers two known tables with SQLite's built-in
+comparisons. It can flag harmless DDL and cannot detect a replacement
+collation implementation under the same name. Keep enforcing database
+identity and access separately.
+
 Record the data snapshot separately if a result needs an audit trail.
 The receipt checks bracket the read. They cannot atomically lock external
 permissions, the graph and the data source together. See

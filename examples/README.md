@@ -18,6 +18,7 @@ its answer. The [quickstart](../QUICKSTART.md) explains how to connect a graph.
 | Path | Use it for |
 |------|------------|
 | [`verified_report.py`](verified_report.py) | Run `uv run --locked --python 3.12 seocho demo` from the main checkout. Then inspect the SQL calls and usage. |
+| [`agent_memory/report_schema.py`](agent_memory/report_schema.py) | Reuse a reviewed SQLite report on new rows and stop when a filter's comparison rule changes. |
 | [`auto_ontology/`](auto_ontology/README.md) | Check Ossie conversion paths or plug a reviewed PostgreSQL metric into an agent. Both integrations are optional. |
 | [`agent_memory/receipt.py`](agent_memory/receipt.py) | Follow an officer correction through a stale graph and inspect its source. Runs offline. |
 | [`run/`](run/) | Config-driven `seocho run` and `seocho sweep` examples. Start here for a CLI-first end-to-end flow. |
